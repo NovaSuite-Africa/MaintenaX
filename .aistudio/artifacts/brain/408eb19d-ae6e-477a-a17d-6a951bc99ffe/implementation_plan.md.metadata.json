@@ -1,0 +1,6 @@
+{
+  "summary":  "Plan d'architecture SaaS pour MaintenaX (NovaSuite Africa) : explorateur interactif style Vercel/Linear et générateur de squelette exportable Next.js 15, TypeScript, Tailwind CSS, Supabase (multi-entreprises par slug et RLS) et Vercel, sans logique métier.",
+  "updatedAt":  "2026-12-15T11:10:48.155204360Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}

@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "MaintenaX Enterprise — NovaSuite Africa",
+  "short_name": "MaintenaX",
+  "description": "Plateforme GMAO multi-entreprises avec suivi GPS terrain, mode hors-ligne et workflow d'intervention en 7 étapes.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#0B1F3A",
+  "background_color": "#F4F6F9",
+  "icons": [
+    {
+      "src": "/assets/aistudio/Logo_horizontal_bf1c54a4.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

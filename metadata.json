@@ -1,0 +1,6 @@
+{
+  "name": "MaintenaX Architecture Studio",
+  "description": "Explorateur d'architecture SaaS multi-entreprises et générateur de fondations Next.js 15, TypeScript, Tailwind CSS, Supabase et Vercel pour MaintenaX (NovaSuite Africa).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
