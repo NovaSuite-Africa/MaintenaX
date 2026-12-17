@@ -9,30 +9,36 @@ export class SupabaseConfigError extends Error {
 
 let cachedClient: SupabaseClient | null = null;
 
-function readSupabaseEnv(): { url: string; anonKey: string } {
+function readSupabaseEnv(): { url: string; anonKey: string } | null {
   const metaEnv = (
     import.meta as unknown as { env?: Record<string, string | undefined> }
   ).env;
 
   const url =
-    metaEnv?.VITE_SUPABASE_URL ??
-    metaEnv?.NEXT_PUBLIC_SUPABASE_URL ??
-    (typeof process !== 'undefined' ? process.env?.NEXT_PUBLIC_SUPABASE_URL : undefined);
+    metaEnv?.VITE_SUPABASE_URL?.trim() ||
+    metaEnv?.NEXT_PUBLIC_SUPABASE_URL?.trim() ||
+    (typeof process !== 'undefined'
+      ? process.env?.VITE_SUPABASE_URL?.trim() ||
+        process.env?.NEXT_PUBLIC_SUPABASE_URL?.trim()
+      : undefined);
 
   const anonKey =
-    metaEnv?.VITE_SUPABASE_ANON_KEY ??
-    metaEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+    metaEnv?.VITE_SUPABASE_ANON_KEY?.trim() ||
+    metaEnv?.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
     (typeof process !== 'undefined'
-      ? process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY
+      ? process.env?.VITE_SUPABASE_ANON_KEY?.trim() ||
+        process.env?.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()
       : undefined);
 
   if (!url || !anonKey) {
-    throw new SupabaseConfigError(
-      'Variables Supabase manquantes (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY ou NEXT_PUBLIC_SUPABASE_*).',
-    );
+    return null;
   }
 
   return { url, anonKey };
+}
+
+export function isSupabaseConfigured(): boolean {
+  return readSupabaseEnv() !== null;
 }
 
 export function getMaintenaxSupabaseClient(): SupabaseClient {
@@ -40,8 +46,14 @@ export function getMaintenaxSupabaseClient(): SupabaseClient {
     return cachedClient;
   }
 
-  const { url, anonKey } = readSupabaseEnv();
-  cachedClient = createClient(url, anonKey, {
+  const env = readSupabaseEnv();
+  if (!env) {
+    throw new SupabaseConfigError(
+      'Variables Supabase manquantes : configurez VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY.',
+    );
+  }
+
+  cachedClient = createClient(env.url, env.anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,

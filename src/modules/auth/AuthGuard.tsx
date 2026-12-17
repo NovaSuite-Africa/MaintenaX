@@ -56,7 +56,7 @@ export function AuthProvider({
     setLoading(true);
     try {
       const ctx = await maintenaxAuth.getCurrentAuthContext();
-      setUser(ctx);
+      setUser(ctx?.user ?? null);
     } catch {
       setUser(null);
     } finally {
