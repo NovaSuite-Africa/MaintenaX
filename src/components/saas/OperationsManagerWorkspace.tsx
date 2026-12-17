@@ -4,6 +4,7 @@ import {
   Cpu,
   FileSpreadsheet,
   MapPin,
+  Package,
   Plus,
   Users,
   Wrench,
@@ -16,6 +17,7 @@ import {
   ScopedEquipment,
   ScopedHistory,
   ScopedIntervention,
+  ScopedInventoryItem,
   ScopedInvoice,
   ScopedQuotation,
   ScopedTechnician,
@@ -30,6 +32,7 @@ import { InterventionsTablePanel } from '../dashboard/InterventionsTablePanel';
 import { TechniciansPanel } from '../dashboard/TechniciansPanel';
 import { InterventionsModule } from '../interventions/InterventionsModule';
 import { EquipmentManagementModule } from '../operations/EquipmentManagementModule';
+import { InventoryManagementPanel } from '../operations/InventoryManagementPanel';
 import { OperationsMapPanel } from '../operations/OperationsMapPanel';
 import { PlanningScheduleBoard } from '../operations/PlanningScheduleBoard';
 import { DocumentCenterView } from './DocumentCenterView';
@@ -46,6 +49,7 @@ interface OperationsManagerWorkspaceProps {
   technicians: ScopedTechnician[];
   equipments: ScopedEquipment[];
   contracts: ScopedContract[];
+  inventory?: ScopedInventoryItem[];
   history: ScopedHistory[];
   onNavigate: (path: string) => void;
   onSignOut: () => void;
@@ -84,7 +88,25 @@ interface OperationsManagerWorkspaceProps {
       >
     >,
   ) => void;
+  onDeleteEquipment?: (equipmentId: string) => void;
+  onCreateContract?: (
+    contract: Omit<ScopedContract, 'id' | 'companyId'> & { clientId: string },
+  ) => void;
   onRenewContract: (contractId: string) => void;
+  onDeleteContract?: (contractId: string) => void;
+  onCreateInventoryItem?: (
+    item: Omit<ScopedInventoryItem, 'id' | 'companyId' | 'lastRestockedAt'>,
+  ) => void;
+  onUpdateInventoryItem?: (
+    itemId: string,
+    updates: Partial<
+      Pick<
+        ScopedInventoryItem,
+        'quantityOnHand' | 'minimumThreshold' | 'unitCostXof' | 'warehouseLocation'
+      >
+    >,
+  ) => void;
+  onConsumeInventoryPart?: (sku: string, qty: number) => void;
 }
 
 export function OperationsManagerWorkspace({
@@ -98,6 +120,7 @@ export function OperationsManagerWorkspace({
   technicians,
   equipments,
   contracts,
+  inventory = [],
   history,
   onNavigate,
   onSignOut,
@@ -110,7 +133,13 @@ export function OperationsManagerWorkspace({
   onEmitWorkflowInvoice,
   onAddEquipment,
   onUpdateEquipment,
+  onDeleteEquipment,
+  onCreateContract,
   onRenewContract,
+  onDeleteContract,
+  onCreateInventoryItem,
+  onUpdateInventoryItem,
+  onConsumeInventoryPart,
 }: OperationsManagerWorkspaceProps) {
   const { t } = useI18n();
   const base = `/app/${company.slug}/operations`;
@@ -146,6 +175,12 @@ export function OperationsManagerWorkspace({
       icon: Cpu,
     },
     {
+      id: 'inventory',
+      label: 'Stocks & Pièces',
+      path: `${base}/inventory`,
+      icon: Package,
+    },
+    {
       id: 'map',
       label: t('ops.nav.map'),
       path: `${base}/map`,
@@ -167,11 +202,13 @@ export function OperationsManagerWorkspace({
         ? 'technicians'
         : currentPath.includes('/assets')
           ? 'assets'
-          : currentPath.includes('/map')
-            ? 'map'
-            : currentPath.includes('/documents')
-              ? 'documents'
-              : 'dispatch';
+          : currentPath.includes('/inventory')
+            ? 'inventory'
+            : currentPath.includes('/map')
+              ? 'map'
+              : currentPath.includes('/documents')
+                ? 'documents'
+                : 'dispatch';
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(
@@ -293,11 +330,13 @@ export function OperationsManagerWorkspace({
         <InterventionsModule
           interventions={interventions}
           technicians={technicians}
+          inventory={inventory}
           company={company}
           initialSelectedId={selectedWorkflowId}
           globalSearchQuery={searchQuery}
           onUpdateIntervention={onUpdateWorkflowIntervention}
           onEmitInvoice={onEmitWorkflowInvoice}
+          onConsumeInventoryPart={onConsumeInventoryPart}
         />
       )}
 
@@ -317,15 +356,32 @@ export function OperationsManagerWorkspace({
             onSearchChange={setSearchQuery}
             onAddEquipment={onAddEquipment}
             onUpdateEquipment={onUpdateEquipment}
+            onDeleteEquipment={onDeleteEquipment}
             onOpenWorkflow={openWorkflowOrder}
           />
 
           <ContractsPanel
             contracts={contracts}
+            clients={clients}
             searchQuery={searchQuery}
             onRenewContract={onRenewContract}
+            onCreateContract={onCreateContract}
+            onDeleteContract={onDeleteContract}
           />
         </div>
+      )}
+
+      {activeNavId === 'inventory' && (
+        <InventoryManagementPanel
+          company={company}
+          inventory={inventory}
+          equipments={equipments}
+          canWrite={Boolean(onCreateInventoryItem && onUpdateInventoryItem)}
+          canDelete={false}
+          onCreateItem={(item) => onCreateInventoryItem?.(item)}
+          onUpdateItem={(id, updates) => onUpdateInventoryItem?.(id, updates)}
+          onDeleteItem={() => {}}
+        />
       )}
 
       {activeNavId === 'map' && (

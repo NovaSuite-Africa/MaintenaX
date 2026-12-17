@@ -65,13 +65,16 @@ export function AuthProvider({
   }, []);
 
   useEffect(() => {
+    if (initialUser !== null) {
+      setLoading(false);
+      return;
+    }
+
     let active = true;
     let unsubscribe: (() => void) | undefined;
 
     (async () => {
-      if (initialUser === null) {
-        await refresh();
-      }
+      await refresh();
       try {
         const { data } = maintenaxAuth.onAuthStateChange(() => {
           if (active) {
@@ -80,7 +83,6 @@ export function AuthProvider({
         });
         unsubscribe = () => data.subscription.unsubscribe();
       } catch {
-        // Supabase env non configuré dans l'environnement local d'exploration
         if (active) setLoading(false);
       }
     })();

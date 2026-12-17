@@ -16,11 +16,13 @@ import {
   resolveSiteCoordinates,
 } from '../../core/gps';
 import { useI18n } from '../../core/i18n/I18nContext';
-import type { TenantCompanyRecord } from '../../core/saas-store';
+import type {
+  ScopedInventoryItem,
+  TenantCompanyRecord,
+} from '../../core/saas-store';
 import { EnterpriseTechnician } from '../../data/enterprise-dashboard-data';
 import {
   ConsumedPartLine,
-  SPARE_PARTS_CATALOG,
   WORKFLOW_STAGES,
   WorkflowIntervention,
   WorkflowStageId,
@@ -36,6 +38,7 @@ import { SignaturePad } from './SignaturePad';
 interface InterventionWorkflowViewProps {
   intervention: WorkflowIntervention;
   technicians: EnterpriseTechnician[];
+  inventory?: ScopedInventoryItem[];
   company?: TenantCompanyRecord;
   onBack: () => void;
   onUpdateIntervention: (
@@ -49,15 +52,18 @@ interface InterventionWorkflowViewProps {
     taxXof: number,
     totalXof: number,
   ) => void;
+  onConsumeInventoryPart?: (sku: string, qty: number) => void;
 }
 
 export function InterventionWorkflowView({
   intervention,
   technicians,
+  inventory = [],
   company,
   onBack,
   onUpdateIntervention,
   onEmitInvoice,
+  onConsumeInventoryPart,
 }: InterventionWorkflowViewProps) {
   const { t, lang, translateValue } = useI18n();
   const { formatMoney, currency } = useCurrency();
@@ -74,8 +80,10 @@ export function InterventionWorkflowView({
       : intervention.scheduledSlot,
   );
   const [selectedCatalogSku, setSelectedCatalogSku] = useState<string>(
-    SPARE_PARTS_CATALOG[0]?.sku ?? '',
+    inventory[0]?.sku ?? '__custom__',
   );
+  const [customPartName, setCustomPartName] = useState('');
+  const [customPartPrice, setCustomPartPrice] = useState('0');
   const [partQty, setPartQty] = useState<number>(1);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -310,21 +318,43 @@ export function InterventionWorkflowView({
   };
 
   const handleAddPart = () => {
-    const item = SPARE_PARTS_CATALOG.find((p) => p.sku === selectedCatalogSku);
-    if (!item || partQty <= 0) return;
+    if (partQty <= 0) return;
+
+    if (selectedCatalogSku === '__custom__' || inventory.length === 0) {
+      const cleanName = customPartName.trim();
+      if (!cleanName) return;
+      const newLine: ConsumedPartLine = {
+        id: `part-${Date.now()}`,
+        sku: `CUS-${Date.now().toString().slice(-4)}`,
+        name: cleanName,
+        quantity: partQty,
+        unitPriceXof: Math.max(0, Number(customPartPrice) || 0),
+      };
+      onUpdateIntervention(intervention.id, (prev) => ({
+        ...prev,
+        partsUsed: [...prev.partsUsed, newLine],
+      }));
+      setCustomPartName('');
+      setCustomPartPrice('0');
+      return;
+    }
+
+    const item = inventory.find((p) => p.sku === selectedCatalogSku);
+    if (!item) return;
 
     const newLine: ConsumedPartLine = {
       id: `part-${Date.now()}`,
       sku: item.sku,
       name: item.name,
       quantity: partQty,
-      unitPriceXof: item.unitPriceXof,
+      unitPriceXof: item.unitCostXof,
     };
 
     onUpdateIntervention(intervention.id, (prev) => ({
       ...prev,
       partsUsed: [...prev.partsUsed, newLine],
     }));
+    onConsumeInventoryPart?.(item.sku, partQty);
   };
 
   const handleRemovePart = (lineId: string) => {
@@ -371,6 +401,11 @@ export function InterventionWorkflowView({
       hour: '2-digit',
       minute: '2-digit',
     });
+    const todayStr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
     const gpsStamp = await captureCurrentGpsPosition(intervention.siteCity);
     const sigHash = `MX-${intervention.reference.replace(/[^A-Z0-9]/gi, '').slice(-4)}-${Date.now().toString(36).toUpperCase().slice(-5)}`;
     advanceToStage(
@@ -380,7 +415,7 @@ export function InterventionWorkflowView({
       {
         signedAt: `${nowTime}`,
         signatureHash: sigHash,
-        completedAt: `16 déc. 2026 · ${nowTime}`,
+        completedAt: `${todayStr} · ${nowTime}`,
         gpsCompletion: gpsStamp,
       },
     );
@@ -388,19 +423,25 @@ export function InterventionWorkflowView({
 
   const handleGenerateInvoice = () => {
     if (intervention.invoiceNumber) return;
-    const seq = Math.floor(920 + Math.random() * 79);
-    const invoiceNum = `FAC-2026-0${seq}`;
+    const yr = new Date().getFullYear();
+    const seq = Math.floor(100 + Math.random() * 899);
+    const invoiceNum = `FAC-${yr}-0${seq}`;
+    const todayStr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
     onUpdateIntervention(intervention.id, (prev) => ({
       ...prev,
       invoiceNumber: invoiceNum,
-      invoicedAt: '15 déc. 2026',
+      invoicedAt: todayStr,
       estimatedRevenueXof: totalTtcXof,
       status: 'Clôturée',
       auditTrail: [
         ...prev.auditTrail,
         {
           stage: 'facturation',
-          timestamp: '15 déc. 2026',
+          timestamp: todayStr,
           actor: 'Billing',
           note: `${invoiceNum} (${formatMoney(totalTtcXof)})`,
         },
@@ -756,39 +797,64 @@ export function InterventionWorkflowView({
                 </div>
 
                 {intervention.stage === 'intervention' && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <select
-                      aria-label={t('wf.spareParts')}
-                      value={selectedCatalogSku}
-                      onChange={(e) => setSelectedCatalogSku(e.target.value)}
-                      className="flex-1 min-w-[220px] rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#0F172A]"
-                    >
-                      {SPARE_PARTS_CATALOG.map((p) => (
-                        <option key={p.sku} value={p.sku}>
-                          {p.sku} · {p.name} ({formatMoney(p.unitPriceXof)})
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label={t('wf.spareParts')}
+                        value={selectedCatalogSku}
+                        onChange={(e) => setSelectedCatalogSku(e.target.value)}
+                        className="flex-1 min-w-[220px] rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-1.5 text-xs text-[#0F172A]"
+                      >
+                        {inventory.map((p) => (
+                          <option key={p.id} value={p.sku}>
+                            {p.sku} · {p.name} — Stock: {p.quantityOnHand} ({formatMoney(p.unitCostXof)})
+                          </option>
+                        ))}
+                        <option value="__custom__">
+                          + Saisie pièce hors catalogue
                         </option>
-                      ))}
-                    </select>
+                      </select>
 
-                    <input
-                      type="number"
-                      min={1}
-                      value={partQty}
-                      onChange={(e) =>
-                        setPartQty(Math.max(1, Number(e.target.value) || 1))
-                      }
-                      aria-label={t('common.qty')}
-                      className="w-20 rounded-md border border-[#CBD5E1] px-2.5 py-1.5 font-mono text-xs text-[#0F172A]"
-                    />
+                      <input
+                        type="number"
+                        min={1}
+                        value={partQty}
+                        onChange={(e) =>
+                          setPartQty(Math.max(1, Number(e.target.value) || 1))
+                        }
+                        aria-label={t('common.qty')}
+                        className="w-20 rounded-md border border-[#CBD5E1] px-2.5 py-1.5 font-mono text-xs text-[#0F172A]"
+                      />
 
-                    <button
-                      type="button"
-                      onClick={handleAddPart}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
-                    >
-                      <Plus className="h-3.5 w-3.5 text-[#D95200]" />
-                      <span>{t('tech.addPart')}</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={handleAddPart}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#0F172A] hover:bg-[#F8FAFC]"
+                      >
+                        <Plus className="h-3.5 w-3.5 text-[#D95200]" />
+                        <span>{t('tech.addPart')}</span>
+                      </button>
+                    </div>
+
+                    {(selectedCatalogSku === '__custom__' || inventory.length === 0) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={customPartName}
+                          onChange={(e) => setCustomPartName(e.target.value)}
+                          placeholder="Nom de la pièce utilisée..."
+                          className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs text-[#0F172A]"
+                        />
+                        <input
+                          type="number"
+                          min={0}
+                          value={customPartPrice}
+                          onChange={(e) => setCustomPartPrice(e.target.value)}
+                          placeholder={`Prix unitaire (${currency})`}
+                          className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 font-mono text-xs text-[#0F172A]"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
 

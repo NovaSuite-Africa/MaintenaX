@@ -110,7 +110,7 @@ export function SuperAdminWorkspace({
   const { t, translateValue } = useI18n();
   const { formatMoney, currency: reportingCurrency } = useCurrency();
 
-  const tenantCompanies = companies.filter((c) => c.id !== 'comp-novasuite');
+  const tenantCompanies = companies.filter((c) => c.id !== platformCompany.id);
 
   const [newCompanyName, setNewCompanyName] = useState('');
   const [newCompanyCountry, setNewCompanyCountry] = useState('Guinée');
@@ -319,17 +319,25 @@ export function SuperAdminWorkspace({
     e.preventDefault();
     const comp = tenantCompanies.find((c) => c.id === payCompanyId);
     if (!comp || payAmountXof <= 0) return;
+    const todayStr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
     onRecordSaasPayment({
       companyId: comp.id,
       companyName: comp.name,
+      subscriptionId: comp.subscription.id || null,
+      invoiceId: null,
+      direction: 'saas_subscription',
       planCode: comp.subscription.planCode,
       billingInterval: comp.subscription.billingInterval,
       amountXof: payAmountXof,
       currency: comp.currency,
       method: payMethod,
       status: payStatus,
-      paidAt: '16 déc. 2026',
-      periodLabel: payPeriod.trim() || 'Déc. 2026',
+      paidAt: todayStr,
+      periodLabel: payPeriod.trim() || todayStr,
       notes: payNotes.trim() || undefined,
     });
     setPayNotes('');

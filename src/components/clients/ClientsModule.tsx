@@ -27,6 +27,7 @@ interface ClientsModuleProps {
   onAddEquipment: (equipment: ClientEquipmentItem) => void;
   onRenewContract: (contractId: string) => void;
   onMarkInvoicePaid: (invoiceId: string) => void;
+  onDeleteClient?: (clientId: string) => void;
 }
 
 type StatusFilter = 'all' | ClientStatus;
@@ -44,6 +45,7 @@ export function ClientsModule({
   onAddEquipment,
   onRenewContract,
   onMarkInvoicePaid,
+  onDeleteClient,
 }: ClientsModuleProps) {
   const { t, translateValue } = useI18n();
   const { formatMoney } = useCurrency();
@@ -104,6 +106,7 @@ export function ClientsModule({
         onAddEquipment={onAddEquipment}
         onRenewContract={onRenewContract}
         onMarkInvoicePaid={onMarkInvoicePaid}
+        onDeleteClient={onDeleteClient}
       />
     );
   }

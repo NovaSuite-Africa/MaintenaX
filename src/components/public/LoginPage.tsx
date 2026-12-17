@@ -1,117 +1,135 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   CheckCircle2,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   Mail,
+  ShieldCheck,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useI18n } from '../../core/i18n/I18nContext';
-import {
-  SaasAccountRecord,
-  TenantCompanyRecord,
-} from '../../core/saas-store';
-import { ROLE_DEFINITIONS } from '../../modules/auth/permissions';
 import { MaintenaXLogo } from '../brand/MaintenaXLogo';
 import { PublicNavbar } from './PublicNavbar';
 
 interface LoginPageProps {
-  accounts: SaasAccountRecord[];
-  companies: TenantCompanyRecord[];
+  recoveryMode?: boolean;
   onNavigate: (path: string) => void;
-  onLoginAccount: (account: SaasAccountRecord, rememberMe?: boolean) => void;
-  onResetPassword: (email: string, newPassword: string) => void;
+  onSignIn: (
+    email: string,
+    password: string,
+    rememberMe: boolean,
+  ) => Promise<void>;
+  onSendPasswordReset: (email: string) => Promise<void>;
+  onCompletePasswordRecovery: (newPassword: string) => Promise<void>;
+  onResendConfirmation: (email: string) => Promise<void>;
 }
 
-type AuthMode = 'login' | 'forgot_email' | 'forgot_reset';
-
-interface ResetTokenState {
-  email: string;
-  code: string;
-  expiresAt: number;
-}
+type AuthMode = 'login' | 'forgot_email' | 'recovery_update';
 
 export function LoginPage({
-  accounts,
-  companies,
+  recoveryMode = false,
   onNavigate,
-  onLoginAccount,
-  onResetPassword,
+  onSignIn,
+  onSendPasswordReset,
+  onCompletePasswordRecovery,
+  onResendConfirmation,
 }: LoginPageProps) {
   const { t } = useI18n();
-  const [mode, setMode] = useState<AuthMode>('login');
-  const [email, setEmail] = useState('direction@sonacos-maintenance.sn');
-  const [password, setPassword] = useState('Sonacos2026!');
+  const [mode, setMode] = useState<AuthMode>(
+    recoveryMode ? 'recovery_update' : 'login',
+  );
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [needsEmailConfirm, setNeedsEmailConfirm] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Forgot Password / 60-min reset code state
   const [resetEmail, setResetEmail] = useState('');
-  const [resetToken, setResetToken] = useState<ResetTokenState | null>(null);
-  const [enteredCode, setEnteredCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    setSuccessMsg(null);
-    const matched = accounts.find(
-      (a) => a.email.toLowerCase() === email.trim().toLowerCase(),
-    );
-    if (!matched) {
-      setErrorMsg(t('login.errNotFound'));
-      return;
+  useEffect(() => {
+    if (recoveryMode) {
+      setMode('recovery_update');
+      setErrorMsg(null);
+      setSuccessMsg(null);
     }
-    if (!matched.isActive) {
-      setErrorMsg(t('login.errDisabled'));
-      return;
-    }
-    if (password !== matched.passwordHint) {
-      setErrorMsg(t('login.errWrongPassword'));
-      return;
-    }
-    setErrorMsg(null);
-    onLoginAccount(matched, rememberMe);
-  };
+  }, [recoveryMode]);
 
-  const handleSendResetCode = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
-    const cleanEmail = resetEmail.trim().toLowerCase();
-    const matched = accounts.find((a) => a.email.toLowerCase() === cleanEmail);
-    if (!matched) {
-      setErrorMsg(t('login.errNotFound'));
-      return;
+    setNeedsEmailConfirm(false);
+    setLoading(true);
+    try {
+      await onSignIn(email, password, rememberMe);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Impossible de vous connecter. Vérifiez vos identifiants.';
+      setErrorMsg(msg);
+      if (msg.toLowerCase().includes('confirmée')) {
+        setNeedsEmailConfirm(true);
+      }
+    } finally {
+      setLoading(false);
     }
-    const generatedCode = String(Math.floor(100000 + Math.random() * 899999));
-    setResetToken({
-      email: matched.email,
-      code: generatedCode,
-      expiresAt: Date.now() + 60 * 60 * 1000,
-    });
-    setEnteredCode('');
-    setNewPassword('');
-    setConfirmPassword('');
-    setMode('forgot_reset');
   };
 
-  const handleCompleteReset = (e: FormEvent) => {
+  const handleResendConfirm = async () => {
+    if (!email.trim()) return;
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      await onResendConfirmation(email);
+      setSuccessMsg(
+        `Un nouvel e-mail de confirmation a été envoyé à ${email.trim().toLowerCase()}.`,
+      );
+      setNeedsEmailConfirm(false);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de renvoyer l’e-mail de confirmation.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendResetEmail = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (
-      !resetToken ||
-      Date.now() > resetToken.expiresAt ||
-      enteredCode.trim() !== resetToken.code
-    ) {
-      setErrorMsg(t('login.resetErrCode'));
-      return;
+    setSuccessMsg(null);
+    setLoading(true);
+    try {
+      await onSendPasswordReset(resetEmail);
+      setSuccessMsg(
+        `Un e-mail de réinitialisation vient d’être envoyé à ${resetEmail.trim().toLowerCase()}. Cliquez sur le lien reçu pour définir votre nouveau mot de passe.`,
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’envoyer l’e-mail de réinitialisation.',
+      );
+    } finally {
+      setLoading(false);
     }
+  };
+
+  const handleCompleteRecovery = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
     if (newPassword.length < 8) {
       setErrorMsg(t('login.resetErrPolicy'));
       return;
@@ -120,28 +138,40 @@ export function LoginPage({
       setErrorMsg(t('login.resetErrMismatch'));
       return;
     }
-    onResetPassword(resetToken.email, newPassword);
-    setEmail(resetToken.email);
-    setPassword(newPassword);
-    setResetToken(null);
-    setMode('login');
-    setSuccessMsg(t('login.resetSuccess'));
+    setLoading(true);
+    try {
+      await onCompletePasswordRecovery(newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setMode('login');
+      setSuccessMsg(
+        'Votre mot de passe a été mis à jour avec succès. Connectez-vous avec votre nouveau mot de passe.',
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de mettre à jour le mot de passe.',
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="min-h-screen bg-[#F4F6F9] text-[#0F172A]">
       <PublicNavbar currentPath="/login" onNavigate={onNavigate} />
 
-      <main className="mx-auto max-w-[1160px] px-4 py-10 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-[1120px] px-4 py-10 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Standard Login + Forgot Password Card */}
-          <section className="lg:col-span-5 rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] p-6 sm:p-8 space-y-5">
+          {/* Authentication Card */}
+          <section className="lg:col-span-6 rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] p-6 sm:p-8 space-y-5">
             <div className="space-y-3">
               <MaintenaXLogo size="lg" />
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2 font-mono text-xs font-medium text-[#D95200]">
                   <Lock className="h-3.5 w-3.5" />
-                  <span>{t('login.kicker')}</span>
+                  <span>{t('login.kicker')} · Supabase Auth</span>
                 </div>
                 <h1 className="font-display text-2xl font-bold text-[#0F172A]">
                   {mode === 'login' ? t('login.title') : t('login.resetTitle')}
@@ -150,15 +180,26 @@ export function LoginPage({
                   {mode === 'login'
                     ? t('login.subtitle')
                     : mode === 'forgot_email'
-                      ? t('login.resetStep1Sub')
-                      : t('login.resetStep2Sub')}
+                      ? 'Saisissez votre adresse e-mail professionnelle pour recevoir un lien sécurisé de réinitialisation.'
+                      : 'Définissez votre nouveau mot de passe sécurisé (minimum 8 caractères).'}
                 </p>
               </div>
             </div>
 
             {errorMsg && (
-              <div className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
-                {errorMsg}
+              <div className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C] space-y-2">
+                <div>{errorMsg}</div>
+                {needsEmailConfirm && email.trim() && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleResendConfirm()}
+                    className="inline-flex items-center gap-1.5 rounded border border-[#FECACA] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#B91C1C] hover:bg-[#FFF5F5]"
+                  >
+                    <Mail className="h-3 w-3" />
+                    <span>Renvoyer l’e-mail de confirmation</span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -179,6 +220,8 @@ export function LoginPage({
                     dir="ltr"
                     type="email"
                     required
+                    autoComplete="email"
+                    placeholder="prenom.nom@entreprise.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#FF6B00] focus:outline-none"
@@ -208,6 +251,8 @@ export function LoginPage({
                       dir="ltr"
                       type={showPassword ? 'text' : 'password'}
                       required
+                      autoComplete="current-password"
+                      placeholder="••••••••••••"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 pe-10 text-sm focus:border-[#FF6B00] focus:outline-none"
@@ -216,7 +261,7 @@ export function LoginPage({
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
                       className="absolute inset-y-0 end-0 px-3 text-[#64748B] hover:text-[#0F172A]"
-                      aria-label="Toggle password visibility"
+                      aria-label="Afficher ou masquer le mot de passe"
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" />
@@ -239,16 +284,17 @@ export function LoginPage({
 
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0B1F3A] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#16345E]"
+                  disabled={loading}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0B1F3A] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#16345E] disabled:opacity-60"
                 >
-                  <span>{t('login.submit')}</span>
+                  <span>{loading ? 'Connexion en cours…' : t('login.submit')}</span>
                   <ArrowRight className="h-4 w-4 rtl:rotate-180" />
                 </button>
               </form>
             )}
 
             {mode === 'forgot_email' && (
-              <form onSubmit={handleSendResetCode} className="space-y-4">
+              <form onSubmit={handleSendResetEmail} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-[#334155] mb-1.5">
                     {t('login.emailLabel')}
@@ -265,10 +311,13 @@ export function LoginPage({
                 </div>
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#FF6B00] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#E05800]"
+                  disabled={loading}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#FF6B00] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#E05800] disabled:opacity-60"
                 >
                   <Mail className="h-4 w-4" />
-                  <span>{t('login.resetSendBtn')}</span>
+                  <span>
+                    {loading ? 'Envoi en cours…' : t('login.resetSendBtn')}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -284,42 +333,8 @@ export function LoginPage({
               </form>
             )}
 
-            {mode === 'forgot_reset' && resetToken && (
-              <form onSubmit={handleCompleteReset} className="space-y-4">
-                {/* Simulated delivered email notification with 60-min code */}
-                <div className="rounded-md border border-[#FF6B00]/40 bg-[#FFF7ED] p-3.5 space-y-1 text-xs">
-                  <div className="font-medium text-[#9A3412]">
-                    {t('login.resetEmailPreview')}{' '}
-                    <span dir="ltr" className="font-mono">
-                      {resetToken.email}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[#7C2D12]">Code 60 min :</span>
-                    <span
-                      dir="ltr"
-                      className="font-mono text-base font-bold tracking-widest text-[#0B1F3A]"
-                    >
-                      {resetToken.code}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-[#334155] mb-1.5">
-                    {t('login.resetCodeLabel')}
-                  </label>
-                  <input
-                    dir="ltr"
-                    type="text"
-                    required
-                    value={enteredCode}
-                    onChange={(e) => setEnteredCode(e.target.value)}
-                    placeholder="000000"
-                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono text-sm tracking-widest focus:border-[#FF6B00] focus:outline-none"
-                  />
-                </div>
-
+            {mode === 'recovery_update' && (
+              <form onSubmit={handleCompleteRecovery} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-[#334155] mb-1.5">
                     {t('login.resetNewPasswordLabel')}
@@ -352,9 +367,15 @@ export function LoginPage({
 
                 <button
                   type="submit"
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0B1F3A] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#16345E]"
+                  disabled={loading}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#0B1F3A] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#16345E] disabled:opacity-60"
                 >
-                  <span>{t('login.resetSubmitBtn')}</span>
+                  <KeyRound className="h-4 w-4" />
+                  <span>
+                    {loading
+                      ? 'Mise à jour…'
+                      : t('login.resetSubmitBtn')}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -382,82 +403,83 @@ export function LoginPage({
             </div>
           </section>
 
-          {/* Role & Multi-Tenant Account Selector */}
-          <section className="lg:col-span-7 rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] overflow-hidden">
+          {/* Security & Multi-Tenant Architecture Panel */}
+          <section className="lg:col-span-6 rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] overflow-hidden">
             <div className="border-b border-[#DDE3EA] px-6 py-4 flex items-center justify-between gap-4">
               <div>
                 <h2 className="font-display text-base font-semibold text-[#0F172A]">
-                  {t('login.demoTitle')}
+                  Authentification & Cloisonnement Multi-Entreprises
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  {t('login.demoSubtitle')}
+                  Chaque session est authentifiée via Supabase Auth et vérifiée côté PostgreSQL RLS.
                 </p>
               </div>
-              <KeyRound className="h-4 w-4 text-[#D95200] shrink-0" />
+              <ShieldCheck className="h-5 w-5 text-[#0F766E] shrink-0" />
             </div>
 
-            <div className="divide-y divide-[#E2E8F0]">
-              {accounts.map((acc) => {
-                const company = companies.find((c) => c.id === acc.companyId);
-                const roleDef = ROLE_DEFINITIONS[acc.roleCode];
-                const homePath = roleDef.defaultHomePath(company?.slug ?? '');
-                const isSuspended = company?.status === 'suspended';
-                const isTrial = company?.subscription.status === 'trialing';
+            <div className="p-6 space-y-5 text-xs text-[#334155]">
+              <div className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] p-4 space-y-2">
+                <div className="font-semibold text-[#0F172A] flex items-center gap-2">
+                  <Building2 className="h-4 w-4 text-[#FF6B00]" />
+                  <span>Créer une nouvelle entreprise</span>
+                </div>
+                <p className="text-[#64748B] leading-relaxed">
+                  L’inscription crée votre compte utilisateur Supabase, votre société locataire dans PostgreSQL, votre rôle Administrateur Entreprise et un essai complet de 14 jours.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/register')}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[#D95200] hover:text-[#0B1F3A]"
+                >
+                  <span>Provisionner mon espace entreprise</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
 
-                return (
-                  <div
-                    key={acc.id}
-                    className="px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 hover:bg-[#F8FAFC]"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[#0F172A]">
-                        <span>{t(`role.${acc.roleCode}`)}</span>
-                        <span className="text-[#94A3B8]">·</span>
-                        <span className="font-normal text-[#334155]">
-                          {acc.fullName}
-                        </span>
+              <div className="space-y-2.5">
+                <div className="font-semibold text-[#0F172A]">
+                  Portails disponibles selon votre rôle RBAC :
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {[
+                    {
+                      role: t('role.company_admin'),
+                      path: '/app/[slug]/admin',
+                      desc: 'Clients, facturation, équipe, rôles et branding.',
+                    },
+                    {
+                      role: t('role.technical_manager'),
+                      path: '/app/[slug]/operations',
+                      desc: 'Dispatch, planning, carte GPS, stocks et parc.',
+                    },
+                    {
+                      role: t('role.technician'),
+                      path: '/app/[slug]/tech',
+                      desc: 'Missions assignées, GPS terrain, pièces et signature.',
+                    },
+                    {
+                      role: t('role.client'),
+                      path: '/app/[slug]/portal',
+                      desc: 'Parc dédié, demandes d’intervention et factures.',
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.role}
+                      className="rounded border border-[#E2E8F0] p-3 space-y-1"
+                    >
+                      <div className="font-semibold text-[#0B1F3A]">
+                        {item.role}
                       </div>
-                      <div className="text-xs text-[#475569]">
-                        {company?.name}{' '}
-                        <span className="text-[#94A3B8]">·</span>{' '}
-                        <span className="font-mono text-[#D95200]">
-                          {company?.currency}
-                        </span>{' '}
-                        <span className="text-[#94A3B8]">·</span>{' '}
-                        <span className="font-mono text-[#D95200]">
-                          {homePath}
-                        </span>
-                        {isTrial && (
-                          <span className="ms-2 font-medium text-[#B45309]">
-                            · {t('login.trialTag')} (
-                            {company?.subscription.trialDaysRemaining})
-                          </span>
-                        )}
-                        {isSuspended && (
-                          <span className="ms-2 font-medium text-[#B91C1C]">
-                            · {t('login.suspendedTag')}
-                          </span>
-                        )}
+                      <div className="font-mono text-[11px] text-[#D95200]">
+                        {item.path}
                       </div>
-                      <div className="font-mono text-[11px] text-[#64748B]">
-                        {acc.email} · {t('login.demoPasswordLabel')}{' '}
-                        <span className="text-[#0B1F3A] font-semibold">
-                          {acc.passwordHint}
-                        </span>
+                      <div className="text-[11px] text-[#64748B]">
+                        {item.desc}
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onLoginAccount(acc, rememberMe)}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#0F172A] hover:border-[#FF6B00] hover:text-[#D95200] shrink-0 whitespace-nowrap"
-                    >
-                      <span>{t('login.openWorkspace')}</span>
-                      <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
-                    </button>
-                  </div>
-                );
-              })}
+                  ))}
+                </div>
+              </div>
             </div>
           </section>
         </div>

@@ -21,8 +21,8 @@ export function NewClientModal({
 
   const [name, setName] = useState('');
   const [industry, setIndustry] = useState('Industrie & Énergie');
-  const [city, setCity] = useState('Dakar');
-  const [country, setCountry] = useState('Sénégal');
+  const [city, setCity] = useState('Conakry');
+  const [country, setCountry] = useState('Guinée');
   const [address, setAddress] = useState('');
   const [taxId, setTaxId] = useState('');
   const [status, setStatus] = useState<ClientStatus>('Actif');
@@ -40,29 +40,35 @@ export function NewClientModal({
     if (!cleanName) return;
 
     const seq = Math.floor(100 + Math.random() * 899);
+    const yr = new Date().getFullYear();
+    const todayStr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
     onCreate({
       id: `cli-${Date.now()}`,
-      code: `CLI-2026-${seq}`,
+      code: `CLI-${yr}-${seq}`,
       name: cleanName,
       industry: industry.trim() || 'Industrie',
-      city: city.trim() || 'Dakar',
-      country: country.trim() || 'Sénégal',
+      city: city.trim() || 'Conakry',
+      country: country.trim() || 'Guinée',
       address: address.trim() || 'Zone Industrielle',
-      taxId: taxId.trim() || `NINEA 00${seq}410`,
+      taxId: taxId.trim() || `NIF-${seq}410`,
       status,
       primaryContact: {
         name: contactName.trim() || 'Contact Principal',
         role: contactRole.trim() || 'Responsable Technique',
-        email: contactEmail.trim() || 'contact@entreprise.sn',
-        phone: contactPhone.trim() || '+221 77 000 00 00',
+        email: contactEmail.trim() || '',
+        phone: contactPhone.trim() || '+224',
       },
       totalRevenueYtdXof: 0,
       openBalanceXof: 0,
       slaScorePct: 100,
-      createdAt: '15 déc. 2026',
+      createdAt: todayStr,
       accountNotes:
         accountNotes.trim() ||
-        'Nouveau compte B2B créé dans MaintenaX. En attente d’inventaire des équipements.',
+        'Compte client B2B enregistré dans MaintenaX.',
     });
 
     setName('');

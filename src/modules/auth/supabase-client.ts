@@ -34,6 +34,15 @@ function readSupabaseEnv(): { url: string; anonKey: string } | null {
     return null;
   }
 
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
   return { url, anonKey };
 }
 
@@ -49,7 +58,7 @@ export function getMaintenaxSupabaseClient(): SupabaseClient {
   const env = readSupabaseEnv();
   if (!env) {
     throw new SupabaseConfigError(
-      'Variables Supabase manquantes : configurez VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY.',
+      'Configuration Supabase manquante ou invalide : définissez VITE_SUPABASE_URL et VITE_SUPABASE_ANON_KEY dans vos variables d’environnement.',
     );
   }
 

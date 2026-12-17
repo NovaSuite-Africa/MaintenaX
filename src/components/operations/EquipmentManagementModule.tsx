@@ -46,6 +46,7 @@ interface EquipmentManagementModuleProps {
       >
     >,
   ) => void;
+  onDeleteEquipment?: (equipmentId: string) => void;
   onOpenWorkflow?: (interventionId: string) => void;
 }
 
@@ -59,6 +60,7 @@ export function EquipmentManagementModule({
   onSearchChange,
   onAddEquipment,
   onUpdateEquipment,
+  onDeleteEquipment,
   onOpenWorkflow,
 }: EquipmentManagementModuleProps) {
   const { t, lang, translateValue } = useI18n();
@@ -119,23 +121,35 @@ export function EquipmentManagementModule({
     const seq = Math.floor(100 + Math.random() * 899);
     const tag = `EQ-${city.slice(0, 3).toUpperCase()}-0${seq}`;
 
+    const now = new Date();
+    const todayIso = now.toISOString().slice(0, 10);
+    const todayFr = now.toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const nextQuarterIso = new Date(now.getTime() + 90 * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const warrantyIso = `${now.getFullYear() + 2}-${todayIso.slice(5)}`;
+
     onAddEquipment({
       id: `eq-${Date.now()}`,
-      clientId: targetClient?.id ?? 'cli-custom',
+      clientId: targetClient?.id ?? '',
       assetTag: tag,
       name: name.trim(),
       category: category.trim() || 'Équipement Industriel',
       location: location.trim() || `${city} · Site Principal`,
       criticality,
       status: 'Opérationnel',
-      lastServiceDate: '16 déc. 2026',
+      lastServiceDate: todayFr,
       meterReading: '0 h',
       manufacturer: manufacturer.trim() || 'Atlas / OEM',
       model: model.trim() || 'Serie Pro',
       serialNumber: serialNumber.trim() || `SN-${Date.now().toString().slice(-6)}`,
-      installDate: '2026-12-16',
-      warrantyUntil: '2028-12-16',
-      nextPreventiveDate: '2027-03-16',
+      installDate: todayIso,
+      warrantyUntil: warrantyIso,
+      nextPreventiveDate: nextQuarterIso,
       siteCoords: { lat: coords.lat, lng: coords.lng },
     });
 
@@ -739,7 +753,7 @@ export function EquipmentManagementModule({
                       {translateValue(eq.status)}
                     </span>
                   </td>
-                  <td className="px-4 py-3 text-end whitespace-nowrap">
+                  <td className="px-4 py-3 text-end whitespace-nowrap space-x-1.5">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -750,6 +764,18 @@ export function EquipmentManagementModule({
                     >
                       {t('equip.openPassport')}
                     </button>
+                    {onDeleteEquipment && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeleteEquipment(eq.id);
+                        }}
+                        className="rounded border border-[#FECACA] bg-[#FEF2F2] px-2 py-1 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2]"
+                      >
+                        {t('common.delete')}
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

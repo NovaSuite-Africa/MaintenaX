@@ -11,12 +11,12 @@ import {
 import {
   CompanyTenantOption,
   DashboardTab,
-  TENANT_COMPANIES,
 } from '../../data/enterprise-dashboard-data';
 
 interface DashboardSidebarProps {
   activeTab: DashboardTab;
   onSelectTab: (tab: DashboardTab) => void;
+  companies?: CompanyTenantOption[];
   selectedCompany: CompanyTenantOption;
   onSelectCompany: (company: CompanyTenantOption) => void;
   mobileOpen: boolean;
@@ -39,6 +39,7 @@ const NAV_ITEMS: Array<{
 export function DashboardSidebar({
   activeTab,
   onSelectTab,
+  companies = [],
   selectedCompany,
   onSelectCompany,
   mobileOpen,
@@ -73,12 +74,12 @@ export function DashboardSidebar({
           id="tenant-company-select"
           value={selectedCompany.id}
           onChange={(e) => {
-            const found = TENANT_COMPANIES.find((c) => c.id === e.target.value);
+            const found = companies.find((c) => c.id === e.target.value);
             if (found) onSelectCompany(found);
           }}
           className="w-full rounded-md border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:border-[#FF6B00] focus:outline-none"
         >
-          {TENANT_COMPANIES.map((c) => (
+          {companies.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>

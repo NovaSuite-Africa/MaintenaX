@@ -1,12 +1,19 @@
-import { useState } from 'react';
+import { Plus, Trash2 } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
 import { useCurrency } from '../../core/CurrencyContext';
 import { useI18n } from '../../core/i18n/I18nContext';
-import { EnterpriseContract } from '../../data/enterprise-dashboard-data';
+import type { ScopedClient, ScopedContract } from '../../core/saas-store';
+import type { EnterpriseContract } from '../../data/enterprise-dashboard-data';
 
 interface ContractsPanelProps {
   contracts: EnterpriseContract[];
+  clients?: ScopedClient[];
   searchQuery: string;
   onRenewContract: (id: string) => void;
+  onCreateContract?: (
+    contract: Omit<ScopedContract, 'id' | 'companyId'> & { clientId: string },
+  ) => void;
+  onDeleteContract?: (id: string) => void;
   onOpenAllContracts?: () => void;
 }
 
@@ -14,13 +21,29 @@ type ContractFilter = 'all' | 'Actif' | 'À renouveler';
 
 export function ContractsPanel({
   contracts,
+  clients = [],
   searchQuery,
   onRenewContract,
+  onCreateContract,
+  onDeleteContract,
   onOpenAllContracts,
 }: ContractsPanelProps) {
   const { t, translateValue } = useI18n();
-  const { formatMoney } = useCurrency();
+  const { formatMoney, currency } = useCurrency();
   const [filter, setFilter] = useState<ContractFilter>('all');
+  const [showCreate, setShowCreate] = useState(false);
+
+  const [clientId, setClientId] = useState(clients[0]?.id ?? '');
+  const [contractType, setContractType] =
+    useState<EnterpriseContract['contractType']>('Gold 24/7');
+  const [coveredEquipments, setCoveredEquipments] = useState(5);
+  const [monthlyValueXof, setMonthlyValueXof] = useState(350000);
+  const [renewalDate, setRenewalDate] = useState(() => {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 1);
+    return d.toISOString().slice(0, 10);
+  });
+
   const q = searchQuery.trim().toLowerCase();
 
   const filtered = contracts.filter((c) => {
@@ -33,6 +56,29 @@ export function ContractsPanel({
     return statusOk && queryOk;
   });
 
+  const handleCreateSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!onCreateContract) return;
+    const targetClient = clients.find((c) => c.id === clientId) ?? clients[0];
+    if (!targetClient) return;
+    const yr = new Date().getFullYear();
+    const seq = Math.floor(100 + Math.random() * 899);
+    onCreateContract({
+      clientId: targetClient.id,
+      contractNumber: `CTR-${yr}-0${seq}`,
+      clientName: targetClient.name,
+      sector: targetClient.industry,
+      contractType,
+      coveredEquipments: Math.max(1, Number(coveredEquipments) || 1),
+      monthlyValueXof: Math.max(0, Number(monthlyValueXof) || 0),
+      slaCompliancePct: 100,
+      renewalDate,
+      daysUntilRenewal: 365,
+      status: 'Actif',
+    });
+    setShowCreate(false);
+  };
+
   return (
     <section className="rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] flex flex-col">
       <div className="px-5 py-4 border-b border-[#DDE3EA] flex flex-wrap items-center justify-between gap-3">
@@ -43,7 +89,7 @@ export function ContractsPanel({
           <p className="text-xs text-[#64748B]">{t('dash.contractsSubtitle')}</p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1 p-1 rounded-md bg-[#F4F6F9] border border-[#E2E8F0]">
             {(
               [
@@ -67,6 +113,17 @@ export function ContractsPanel({
             ))}
           </div>
 
+          {onCreateContract && (
+            <button
+              type="button"
+              onClick={() => setShowCreate((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded-md bg-[#0B1F3A] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#16345E] whitespace-nowrap"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span>Nouveau contrat</span>
+            </button>
+          )}
+
           {onOpenAllContracts && (
             <button
               type="button"
@@ -78,6 +135,78 @@ export function ContractsPanel({
           )}
         </div>
       </div>
+
+      {showCreate && onCreateContract && (
+        <form
+          onSubmit={handleCreateSubmit}
+          className="p-5 bg-[#F8FAFC] border-b border-[#DDE3EA] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs"
+        >
+          <select
+            value={clientId || clients[0]?.id || ''}
+            onChange={(e) => setClientId(e.target.value)}
+            required
+            className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2"
+          >
+            {clients.length === 0 ? (
+              <option value="">Aucun client disponible</option>
+            ) : (
+              clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))
+            )}
+          </select>
+
+          <select
+            value={contractType}
+            onChange={(e) =>
+              setContractType(
+                e.target.value as EnterpriseContract['contractType'],
+              )
+            }
+            className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2"
+          >
+            <option value="Gold 24/7">Gold 24/7</option>
+            <option value="Silver">Silver</option>
+            <option value="Bronze">Bronze</option>
+          </select>
+
+          <input
+            type="number"
+            min={1}
+            value={coveredEquipments}
+            onChange={(e) => setCoveredEquipments(Number(e.target.value))}
+            placeholder="Nb équipements"
+            className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2 font-mono"
+          />
+
+          <input
+            type="number"
+            min={0}
+            value={monthlyValueXof}
+            onChange={(e) => setMonthlyValueXof(Number(e.target.value))}
+            placeholder={`Mensualité (${currency})`}
+            className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2 font-mono"
+          />
+
+          <div className="flex gap-2">
+            <input
+              type="date"
+              value={renewalDate}
+              onChange={(e) => setRenewalDate(e.target.value)}
+              className="w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 font-mono"
+            />
+            <button
+              type="submit"
+              disabled={clients.length === 0}
+              className="rounded-md bg-[#FF6B00] px-3.5 py-2 font-semibold text-white hover:bg-[#E05800] whitespace-nowrap disabled:opacity-50"
+            >
+              Créer
+            </button>
+          </div>
+        </form>
+      )}
 
       {filtered.length === 0 ? (
         <div className="p-8 text-center text-xs text-[#64748B]">
@@ -139,19 +268,31 @@ export function ContractsPanel({
                     </span>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-end">
-                    {contract.status === 'À renouveler' ? (
-                      <button
-                        type="button"
-                        onClick={() => onRenewContract(contract.id)}
-                        className="rounded border border-[#CBD5E1] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#D95200] hover:border-[#FF6B00]"
-                      >
-                        {t('common.renew')}
-                      </button>
-                    ) : (
-                      <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
-                        SLA {contract.slaCompliancePct.toFixed(1)} %
-                      </span>
-                    )}
+                    <div className="inline-flex items-center gap-2">
+                      {contract.status === 'À renouveler' ? (
+                        <button
+                          type="button"
+                          onClick={() => onRenewContract(contract.id)}
+                          className="rounded border border-[#CBD5E1] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#D95200] hover:border-[#FF6B00]"
+                        >
+                          {t('common.renew')}
+                        </button>
+                      ) : (
+                        <span className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                          SLA {contract.slaCompliancePct.toFixed(1)} %
+                        </span>
+                      )}
+                      {onDeleteContract && (
+                        <button
+                          type="button"
+                          title={t('common.delete')}
+                          onClick={() => onDeleteContract(contract.id)}
+                          className="rounded border border-[#CBD5E1] bg-white p-1 text-[#DC2626] hover:border-[#DC2626]"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

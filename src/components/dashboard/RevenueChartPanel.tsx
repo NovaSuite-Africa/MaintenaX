@@ -1,30 +1,134 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useCurrency } from '../../core/CurrencyContext';
 import { useI18n } from '../../core/i18n/I18nContext';
-import {
-  EnterprisePeriod,
-  REVENUE_BY_PERIOD,
-} from '../../data/enterprise-dashboard-data';
+import type {
+  ScopedContract,
+  ScopedIntervention,
+  ScopedInvoice,
+} from '../../core/saas-store';
+import type { EnterprisePeriod, RevenuePoint } from '../../data/enterprise-dashboard-data';
 
 interface RevenueChartPanelProps {
   period: EnterprisePeriod;
+  invoices?: ScopedInvoice[];
+  contracts?: ScopedContract[];
+  interventions?: ScopedIntervention[];
   onOpenFullRevenue?: () => void;
+}
+
+function buildDynamicSeries(
+  period: EnterprisePeriod,
+  invoices: ScopedInvoice[],
+  contracts: ScopedContract[],
+  interventions: ScopedIntervention[],
+): RevenuePoint[] {
+  const totalInv = invoices.reduce((s, i) => s + i.totalXof, 0);
+  const totalCol = invoices
+    .filter((i) => i.status === 'Payée')
+    .reduce((s, i) => s + i.totalXof, 0);
+  const totalContractsVal = contracts
+    .filter((c) => c.status !== 'Suspendu')
+    .reduce((s, c) => s + c.monthlyValueXof, 0);
+  const totalPartsVal = interventions.reduce(
+    (s, wo) =>
+      s + wo.partsUsed.reduce((ps, p) => ps + p.quantity * p.unitPriceXof, 0),
+    0,
+  );
+  const totalIntervVal = Math.max(0, totalInv - totalContractsVal - totalPartsVal);
+
+  if (invoices.length === 0 && contracts.length === 0 && interventions.length === 0) {
+    return [];
+  }
+
+  if (period === 'month') {
+    const labels = ['S1', 'S2', 'S3', 'S4'];
+    return labels.map((label, idx) => ({
+      label,
+      invoicedXof: idx === 3 ? totalInv : 0,
+      collectedXof: idx === 3 ? totalCol : 0,
+      contractsXof: idx === 3 ? totalContractsVal : 0,
+      interventionsXof: idx === 3 ? totalIntervVal : 0,
+      partsXof: idx === 3 ? totalPartsVal : 0,
+    }));
+  }
+
+  if (period === 'quarter') {
+    const now = new Date();
+    const months = Array.from({ length: 3 }, (_, i) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - (2 - i), 1);
+      return d.toLocaleDateString('fr-FR', { month: 'short' });
+    });
+    return months.map((label, idx) => ({
+      label,
+      invoicedXof: idx === 2 ? totalInv : 0,
+      collectedXof: idx === 2 ? totalCol : 0,
+      contractsXof: idx === 2 ? totalContractsVal : 0,
+      interventionsXof: idx === 2 ? totalIntervVal : 0,
+      partsXof: idx === 2 ? totalPartsVal : 0,
+    }));
+  }
+
+  const yr = new Date().getFullYear();
+  return [`T1 ${yr}`, `T2 ${yr}`, `T3 ${yr}`, `T4 ${yr}`].map((label, idx) => ({
+    label,
+    invoicedXof: idx === 3 ? totalInv : 0,
+    collectedXof: idx === 3 ? totalCol : 0,
+    contractsXof: idx === 3 ? totalContractsVal : 0,
+    interventionsXof: idx === 3 ? totalIntervVal : 0,
+    partsXof: idx === 3 ? totalPartsVal : 0,
+  }));
 }
 
 export function RevenueChartPanel({
   period,
+  invoices = [],
+  contracts = [],
+  interventions = [],
   onOpenFullRevenue,
 }: RevenueChartPanelProps) {
   const { t } = useI18n();
   const { formatMoney, formatCompactMoney } = useCurrency();
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const series = REVENUE_BY_PERIOD[period];
+
+  const series = useMemo(
+    () => buildDynamicSeries(period, invoices, contracts, interventions),
+    [period, invoices, contracts, interventions],
+  );
 
   const periodLabels: Record<EnterprisePeriod, string> = {
     month: t('dash.periodMonth'),
     quarter: t('dash.periodQuarter'),
     year: t('dash.periodYear'),
   };
+
+  if (series.length === 0) {
+    return (
+      <section className="rounded-lg border border-[#DDE3EA] bg-[#FFFFFF]">
+        <div className="px-5 py-4 border-b border-[#DDE3EA] flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#0F172A]">
+              {t('dash.chartTitle')}
+            </h2>
+            <p className="text-xs text-[#64748B]">
+              {periodLabels[period]} · {t('dash.chartSubtitle')}
+            </p>
+          </div>
+          {onOpenFullRevenue && (
+            <button
+              type="button"
+              onClick={onOpenFullRevenue}
+              className="text-xs font-medium text-[#D95200] hover:underline whitespace-nowrap"
+            >
+              {t('dash.chartDetails')}
+            </button>
+          )}
+        </div>
+        <div className="p-10 text-center text-xs text-[#64748B]">
+          Aucune donnée de facturation ou de contrat enregistrée pour cette période.
+        </div>
+      </section>
+    );
+  }
 
   const maxVal = Math.max(...series.map((s) => s.invoicedXof), 1);
   const totalInvoiced = series.reduce((a, b) => a + b.invoicedXof, 0);
@@ -116,12 +220,12 @@ export function RevenueChartPanel({
                 >
                   <div className="w-full max-w-[68px] h-full flex items-end justify-center gap-1.5 pb-1">
                     <div
-                      style={{ height: `${Math.max(invPct, 6)}%` }}
+                      style={{ height: `${point.invoicedXof > 0 ? Math.max(invPct, 6) : 2}%` }}
                       className="w-1/2 rounded-t-xs bg-[#0B1F3A] transition-all duration-150"
                       title={`${t('dash.chartInvoiced')} : ${formatMoney(point.invoicedXof)}`}
                     />
                     <div
-                      style={{ height: `${Math.max(colPct, 6)}%` }}
+                      style={{ height: `${point.collectedXof > 0 ? Math.max(colPct, 6) : 2}%` }}
                       className="w-1/2 rounded-t-xs bg-[#0F766E] transition-all duration-150"
                       title={`${t('dash.chartCollected')} : ${formatMoney(point.collectedXof)}`}
                     />
@@ -182,7 +286,7 @@ export function RevenueChartPanel({
                   </div>
                   <div className="h-1.5 w-full rounded-full bg-[#E2E8F0] overflow-hidden">
                     <div
-                      style={{ width: `${pct}%` }}
+                      style={{ width: `${Math.min(100, pct)}%` }}
                       className={`h-full ${stream.color}`}
                     />
                   </div>

@@ -12,7 +12,7 @@ import {
 import { useEffect, useState, type ReactNode } from 'react';
 import { useI18n } from '../../core/i18n/I18nContext';
 import {
-  loadNotifications,
+  fetchWorkspaceNotifications,
   NOTIFICATIONS_UPDATED_EVENT,
 } from '../../core/notifications';
 import type { TenantCompanyRecord } from '../../core/saas-store';
@@ -60,21 +60,30 @@ export function WorkspaceShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [guardProbeOpen, setGuardProbeOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState<number>(
-    () => loadNotifications(company.id).filter((n) => !n.read).length,
-  );
+  const [unreadCount, setUnreadCount] = useState<number>(0);
   const { t } = useI18n();
 
   useEffect(() => {
-    const syncUnread = () => {
-      setUnreadCount(
-        loadNotifications(company.id).filter((n) => !n.read).length,
-      );
+    let active = true;
+    const syncUnread = async () => {
+      try {
+        const list = await fetchWorkspaceNotifications(company.id);
+        if (active) {
+          setUnreadCount(list.filter((n) => !n.read).length);
+        }
+      } catch {
+        // Ignore transient notification fetch error
+      }
     };
-    syncUnread();
-    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, syncUnread);
-    return () =>
-      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, syncUnread);
+    void syncUnread();
+    const handler = () => {
+      void syncUnread();
+    };
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
+    return () => {
+      active = false;
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
+    };
   }, [company.id]);
 
   const probeRoutes = [
@@ -94,10 +103,6 @@ export function WorkspaceShell({
     {
       label: `Client Portal (/app/${company.slug}/portal)`,
       path: `/app/${company.slug}/portal`,
-    },
-    {
-      label: 'Tenant Isolation (/app/ivoire-energie-tech/admin)',
-      path: '/app/ivoire-energie-tech/admin',
     },
   ];
 

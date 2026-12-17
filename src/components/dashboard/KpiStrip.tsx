@@ -1,11 +1,11 @@
 import { useCurrency } from '../../core/CurrencyContext';
 import { useI18n } from '../../core/i18n/I18nContext';
-import {
+import type { ScopedInvoice } from '../../core/saas-store';
+import type {
   EnterpriseContract,
   EnterpriseIntervention,
   EnterprisePeriod,
   EnterpriseTechnician,
-  REVENUE_BY_PERIOD,
 } from '../../data/enterprise-dashboard-data';
 
 interface KpiStripProps {
@@ -13,23 +13,22 @@ interface KpiStripProps {
   interventions: EnterpriseIntervention[];
   technicians: EnterpriseTechnician[];
   contracts: EnterpriseContract[];
+  invoices?: ScopedInvoice[];
 }
 
 export function KpiStrip({
-  period,
   interventions,
   technicians,
   contracts,
+  invoices = [],
 }: KpiStripProps) {
   const { t } = useI18n();
   const { formatMoney } = useCurrency();
 
-  const revenueSeries = REVENUE_BY_PERIOD[period];
-  const totalInvoiced = revenueSeries.reduce((acc, p) => acc + p.invoicedXof, 0);
-  const totalCollected = revenueSeries.reduce(
-    (acc, p) => acc + p.collectedXof,
-    0,
-  );
+  const totalInvoiced = invoices.reduce((acc, inv) => acc + inv.totalXof, 0);
+  const totalCollected = invoices
+    .filter((inv) => inv.status === 'Payée')
+    .reduce((acc, inv) => acc + inv.totalXof, 0);
   const collectionRate =
     totalInvoiced > 0 ? ((totalCollected / totalInvoiced) * 100).toFixed(1) : '0.0';
 
@@ -84,7 +83,9 @@ export function KpiStrip({
           <span>
             {t('dash.kpiCollected')} {collectionRate} %
           </span>
-          <span className="font-medium text-[#16A34A]">+12,4 %</span>
+          <span className="font-medium text-[#16A34A]">
+            {invoices.length} fact.
+          </span>
         </div>
       </div>
 
@@ -136,7 +137,7 @@ export function KpiStrip({
             {activeTechs} / {technicians.length} {t('dash.kpiInMission')}
           </span>
           <span className="font-medium text-[#D95200]">
-            {technicians.length - activeTechs} {t('dash.kpiAvailableShort')}
+            {Math.max(0, technicians.length - activeTechs)} {t('dash.kpiAvailableShort')}
           </span>
         </div>
       </div>

@@ -2,7 +2,10 @@ import { Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useCurrency } from '../../core/CurrencyContext';
 import { useI18n } from '../../core/i18n/I18nContext';
-import type { TenantCompanyRecord } from '../../core/saas-store';
+import type {
+  ScopedInventoryItem,
+  TenantCompanyRecord,
+} from '../../core/saas-store';
 import { EnterpriseTechnician } from '../../data/enterprise-dashboard-data';
 import {
   WORKFLOW_STAGES,
@@ -14,6 +17,7 @@ import { InterventionWorkflowView } from './InterventionWorkflowView';
 interface InterventionsModuleProps {
   interventions: WorkflowIntervention[];
   technicians: EnterpriseTechnician[];
+  inventory?: ScopedInventoryItem[];
   company?: TenantCompanyRecord;
   initialSelectedId?: string | null;
   globalSearchQuery: string;
@@ -28,16 +32,19 @@ interface InterventionsModuleProps {
     taxXof: number,
     totalXof: number,
   ) => void;
+  onConsumeInventoryPart?: (sku: string, qty: number) => void;
 }
 
 export function InterventionsModule({
   interventions,
   technicians,
+  inventory = [],
   company,
   initialSelectedId = null,
   globalSearchQuery,
   onUpdateIntervention,
   onEmitInvoice,
+  onConsumeInventoryPart,
 }: InterventionsModuleProps) {
   const { t } = useI18n();
   const { formatMoney } = useCurrency();
@@ -90,10 +97,12 @@ export function InterventionsModule({
         key={selectedIntervention.id}
         intervention={selectedIntervention}
         technicians={technicians}
+        inventory={inventory}
         company={company}
         onBack={() => setSelectedId(null)}
         onUpdateIntervention={onUpdateIntervention}
         onEmitInvoice={onEmitInvoice}
+        onConsumeInventoryPart={onConsumeInventoryPart}
       />
     );
   }

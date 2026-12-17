@@ -7,12 +7,12 @@ import {
   Smartphone,
   X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useI18n } from '../../core/i18n/I18nContext';
 import {
   addNotificationRecord,
   dispatchEmailViaResendProxy,
-  loadNotifications,
+  fetchWorkspaceNotifications,
   markAllNotificationsRead,
   markNotificationRead,
   NOTIFICATIONS_UPDATED_EVENT,
@@ -35,9 +35,8 @@ export function NotificationCenterDrawer({
   onClose,
 }: NotificationCenterDrawerProps) {
   const { t, lang } = useI18n();
-  const [items, setItems] = useState<WorkspaceNotification[]>(() =>
-    loadNotifications(company.id),
-  );
+  const [items, setItems] = useState<WorkspaceNotification[]>([]);
+  const [loading, setLoading] = useState(false);
   const [channelFilter, setChannelFilter] = useState<
     NotificationChannel | 'all'
   >('all');
@@ -49,12 +48,25 @@ export function NotificationCenterDrawer({
   const [dispatchStatus, setDispatchStatus] = useState<string | null>(null);
   const [sendingEmail, setSendingEmail] = useState(false);
 
-  useEffect(() => {
-    const reload = () => setItems(loadNotifications(company.id));
-    reload();
-    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, reload);
-    return () => window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, reload);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    try {
+      const list = await fetchWorkspaceNotifications(company.id);
+      setItems(list);
+    } finally {
+      setLoading(false);
+    }
   }, [company.id]);
+
+  useEffect(() => {
+    void reload();
+    const handler = () => {
+      void reload();
+    };
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
+    return () =>
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, handler);
+  }, [reload]);
 
   if (!open) return null;
 
@@ -77,7 +89,7 @@ export function NotificationCenterDrawer({
         `${company.name} · MaintenaX`,
         t('notif.pushTestBody'),
       );
-      addNotificationRecord({
+      await addNotificationRecord({
         companyId: company.id,
         channel: 'push',
         recipientRole: 'all',
@@ -110,15 +122,15 @@ export function NotificationCenterDrawer({
     setSendingEmail(false);
   };
 
-  const handlePreviewWhatsApp = () => {
-    addNotificationRecord({
+  const handlePreviewWhatsApp = async () => {
+    await addNotificationRecord({
       companyId: company.id,
       channel: 'whatsapp',
       recipientRole: 'client',
       recipientLabel:
         company.notificationSettings?.whatsappBusinessNumber ||
         company.phone ||
-        '+221 77 000 00 00',
+        '+224 622 00 00 00',
       title: t('notif.whatsappPreviewTitle'),
       message: t('notif.whatsappPreviewBody'),
       deliveryStatus: 'future_preview',
@@ -155,10 +167,7 @@ export function NotificationCenterDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="fixed inset-0 bg-[#0F172A]/40"
-        onClick={onClose}
-      />
+      <div className="fixed inset-0 bg-[#0F172A]/40" onClick={onClose} />
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col bg-[#FFFFFF] border-s border-[#DDE3EA] shadow-xl">
         <div className="border-b border-[#DDE3EA] px-5 py-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -177,7 +186,7 @@ export function NotificationCenterDrawer({
             {unreadCount > 0 && (
               <button
                 type="button"
-                onClick={() => markAllNotificationsRead(company.id)}
+                onClick={() => void markAllNotificationsRead(company.id)}
                 className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] px-2 py-1 text-[11px] font-medium text-[#334155] hover:border-[#FF6B00] hover:text-[#D95200]"
               >
                 <CheckCheck className="h-3.5 w-3.5" />
@@ -195,7 +204,6 @@ export function NotificationCenterDrawer({
           </div>
         </div>
 
-        {/* Multi-Channel Readiness Actions */}
         <div className="border-b border-[#DDE3EA] bg-[#F8FAFC] px-5 py-3 space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {(['all', 'in_app', 'email', 'push', 'whatsapp'] as const).map(
@@ -228,7 +236,7 @@ export function NotificationCenterDrawer({
             <button
               type="button"
               disabled={sendingEmail}
-              onClick={handleTestResendEmail}
+              onClick={() => void handleTestResendEmail()}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#0B1F3A] hover:border-[#FF6B00] hover:text-[#D95200] disabled:opacity-50"
             >
               <Mail className="h-3.5 w-3.5 text-[#D95200]" />
@@ -236,7 +244,7 @@ export function NotificationCenterDrawer({
             </button>
             <button
               type="button"
-              onClick={handleEnableBrowserPush}
+              onClick={() => void handleEnableBrowserPush()}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#0B1F3A] hover:border-[#0F766E] hover:text-[#0F766E]"
             >
               <Smartphone className="h-3.5 w-3.5 text-[#0F766E]" />
@@ -248,7 +256,7 @@ export function NotificationCenterDrawer({
             </button>
             <button
               type="button"
-              onClick={handlePreviewWhatsApp}
+              onClick={() => void handlePreviewWhatsApp()}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#475569] hover:border-[#0F766E]"
             >
               <MessageSquare className="h-3.5 w-3.5 text-[#16A34A]" />
@@ -264,9 +272,12 @@ export function NotificationCenterDrawer({
           )}
         </div>
 
-        {/* Feed */}
         <div className="flex-1 overflow-y-auto divide-y divide-[#E2E8F0]">
-          {filtered.length === 0 ? (
+          {loading && items.length === 0 ? (
+            <div className="p-8 text-center text-xs text-[#64748B]">
+              Chargement des notifications…
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="p-8 text-center text-xs text-[#64748B]">
               {t('notif.empty')}
             </div>
@@ -275,7 +286,7 @@ export function NotificationCenterDrawer({
               <div
                 key={item.id}
                 onClick={() => {
-                  if (!item.read) markNotificationRead(item.id);
+                  if (!item.read) void markNotificationRead(item.id);
                 }}
                 className={`p-4 space-y-1.5 cursor-pointer transition-colors ${
                   item.read ? 'bg-[#FFFFFF]' : 'bg-[#FFF7ED]/40'
@@ -304,7 +315,9 @@ export function NotificationCenterDrawer({
                   {item.message}
                 </p>
                 <div className="flex items-center justify-between text-[11px] text-[#64748B] pt-1">
-                  <span className="truncate font-mono">{item.recipientLabel}</span>
+                  <span className="truncate font-mono">
+                    {item.recipientLabel}
+                  </span>
                   <span className="font-medium text-[#0F766E] shrink-0">
                     {statusLabel(item.deliveryStatus)}
                   </span>

@@ -63,20 +63,33 @@ export function DocumentCenterView({
     e.preventDefault();
     if (!onCreateQuotation || !quoteTitle.trim()) return;
     const client = clients.find((c) => c.id === quoteClientId) ?? clients[0];
+    if (!client) return;
     const subtotal = Math.max(0, Number(quoteSubtotalXof) || 0);
     const tax = Math.round(subtotal * 0.18);
     const total = subtotal + tax;
     const num = Math.floor(100 + Math.random() * 899);
+    const now = new Date();
+    const valid = new Date(now.getTime() + 30 * 86400000);
+    const issuedStr = now.toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const validStr = valid.toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
 
     onCreateQuotation({
       id: `qt-${Date.now()}`,
       companyId: company.id,
-      clientId: client?.id ?? 'cli-custom',
-      clientName: client?.name ?? company.name,
-      quoteNumber: `DEV-${company.slug.slice(0, 3).toUpperCase()}-2026-${num}`,
+      clientId: client.id,
+      clientName: client.name,
+      quoteNumber: `DEV-${company.slug.slice(0, 3).toUpperCase()}-${now.getFullYear()}-${num}`,
       title: quoteTitle.trim(),
-      issuedAt: '15 déc. 2026',
-      validUntil: '14 janv. 2027',
+      issuedAt: issuedStr,
+      validUntil: validStr,
       subtotalXof: subtotal,
       taxXof: tax,
       totalXof: total,
@@ -313,16 +326,27 @@ export function DocumentCenterView({
                   />
                   <button
                     type="submit"
-                    className="rounded-md bg-[#0B1F3A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#16345E] whitespace-nowrap"
+                    disabled={clients.length === 0}
+                    className="rounded-md bg-[#0B1F3A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#16345E] whitespace-nowrap disabled:opacity-50"
                   >
                     {t('docs.createQuoteBtn')}
                   </button>
                 </div>
               </div>
+              {clients.length === 0 && (
+                <p className="text-[11px] text-[#D97706]">
+                  Créez d’abord un client avant d’émettre un devis.
+                </p>
+              )}
             </form>
           )}
 
           <section className="rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] overflow-hidden">
+            {quotations.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#64748B]">
+                Aucun devis enregistré pour le moment.
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-start text-xs">
                 <thead className="border-b border-[#DDE3EA] bg-[#F8FAFC] text-[#475569]">
@@ -381,6 +405,7 @@ export function DocumentCenterView({
                 </tbody>
               </table>
             </div>
+            )}
           </section>
         </div>
       )}

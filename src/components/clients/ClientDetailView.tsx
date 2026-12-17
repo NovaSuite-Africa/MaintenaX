@@ -44,6 +44,7 @@ interface ClientDetailViewProps {
   onAddEquipment: (equipment: ClientEquipmentItem) => void;
   onRenewContract: (contractId: string) => void;
   onMarkInvoicePaid: (invoiceId: string) => void;
+  onDeleteClient?: (clientId: string) => void;
 }
 
 export function ClientDetailView({
@@ -60,6 +61,7 @@ export function ClientDetailView({
   onAddEquipment,
   onRenewContract,
   onMarkInvoicePaid,
+  onDeleteClient,
 }: ClientDetailViewProps) {
   const { t, lang, translateValue } = useI18n();
   const { formatMoney, currency } = useCurrency();
@@ -82,6 +84,11 @@ export function ClientDetailView({
     e.preventDefault();
     if (!eqName.trim()) return;
     const seq = Math.floor(200 + Math.random() * 799);
+    const todayStr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
     onAddEquipment({
       id: `eq-${Date.now()}`,
       clientId: client.id,
@@ -92,7 +99,7 @@ export function ClientDetailView({
       criticality: 'Élevée',
       status: 'Opérationnel',
       meterReading: '0 h',
-      lastServiceDate: '15 déc. 2026',
+      lastServiceDate: todayStr,
     });
     setEqName('');
     setEqLocation('');
@@ -100,6 +107,11 @@ export function ClientDetailView({
   };
 
   const handlePrintInvoice = (inv: ClientInvoiceItem) => {
+    const todayStr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
     const companyMeta: TenantCompanyRecord = company ?? {
       id: 'comp-default',
       slug: 'maintenax',
@@ -115,7 +127,7 @@ export function ClientDetailView({
       rccm: 'RCCM-DEFAULT-001',
       language: lang,
       currency,
-      timezone: 'Africa/Dakar',
+      timezone: 'Africa/Conakry',
       mobileMoney: {
         orangeMoneyNumber: '',
         mtnMoMoNumber: '',
@@ -123,7 +135,7 @@ export function ClientDetailView({
         bankTransferDetails: '',
       },
       status: 'active',
-      createdAt: '15 déc. 2026',
+      createdAt: todayStr,
       subscription: {
         id: 'sub-default',
         companyId: 'comp-default',
@@ -209,6 +221,18 @@ export function ClientDetailView({
               </option>
             ))}
           </select>
+          {onDeleteClient && (
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteClient(client.id);
+                onBack();
+              }}
+              className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEE2E2]"
+            >
+              {t('common.delete')}
+            </button>
+          )}
         </div>
       </div>
 

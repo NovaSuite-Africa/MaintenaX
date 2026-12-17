@@ -43,12 +43,10 @@ import {
 import {
   ScopedEquipment,
   ScopedIntervention,
+  ScopedInventoryItem,
   TenantCompanyRecord,
 } from '../../core/saas-store';
-import {
-  SPARE_PARTS_CATALOG,
-  WorkflowIntervention,
-} from '../../data/interventions-workflow-data';
+import type { WorkflowIntervention } from '../../data/interventions-workflow-data';
 import type { AuthContextUser } from '../../modules/auth/types';
 import {
   buildBrandedInterventionReportHtml,
@@ -67,6 +65,7 @@ interface TechnicianWorkspaceProps {
   company: TenantCompanyRecord;
   interventions: ScopedIntervention[];
   equipments: ScopedEquipment[];
+  inventory?: ScopedInventoryItem[];
   onNavigate: (path: string) => void;
   onSignOut: () => void;
   onUpdateWorkflowIntervention: (
@@ -74,6 +73,7 @@ interface TechnicianWorkspaceProps {
     updater: (prev: WorkflowIntervention) => WorkflowIntervention,
   ) => void;
   onUpdateEquipmentMeter: (equipmentId: string, newMeter: string) => void;
+  onConsumeInventoryPart?: (sku: string, qty: number) => void;
 }
 
 export function TechnicianWorkspace({
@@ -83,10 +83,12 @@ export function TechnicianWorkspace({
   company,
   interventions,
   equipments,
+  inventory = [],
   onNavigate,
   onSignOut,
   onUpdateWorkflowIntervention,
   onUpdateEquipmentMeter,
+  onConsumeInventoryPart,
 }: TechnicianWorkspaceProps) {
   const { t, lang, translateValue } = useI18n();
   const { formatMoney } = useCurrency();
@@ -154,8 +156,9 @@ export function TechnicianWorkspace({
     myMissions[0]?.id ?? '',
   );
   const [selectedSku, setSelectedSku] = useState<string>(
-    SPARE_PARTS_CATALOG[0]?.sku ?? '',
+    inventory[0]?.sku ?? '__custom__',
   );
+  const [customPartName, setCustomPartName] = useState('');
   const [meterDrafts, setMeterDrafts] = useState<Record<string, string>>({});
 
   // Offline Architecture State
@@ -326,7 +329,27 @@ export function TechnicianWorkspace({
 
   const handleAddPart = () => {
     if (!activeMission) return;
-    const part = SPARE_PARTS_CATALOG.find((p) => p.sku === selectedSku);
+    if (selectedSku === '__custom__' || inventory.length === 0) {
+      const cleanName = customPartName.trim();
+      if (!cleanName) return;
+      onUpdateWorkflowIntervention(activeMission.id, (prev) => ({
+        ...prev,
+        partsUsed: [
+          ...prev.partsUsed,
+          {
+            id: `part-${Date.now()}`,
+            sku: `CUS-${Date.now().toString().slice(-4)}`,
+            name: cleanName,
+            quantity: 1,
+            unitPriceXof: 0,
+          },
+        ],
+      }));
+      setCustomPartName('');
+      return;
+    }
+
+    const part = inventory.find((p) => p.sku === selectedSku);
     if (!part) return;
     onUpdateWorkflowIntervention(activeMission.id, (prev) => ({
       ...prev,
@@ -337,10 +360,11 @@ export function TechnicianWorkspace({
           sku: part.sku,
           name: part.name,
           quantity: 1,
-          unitPriceXof: part.unitPriceXof,
+          unitPriceXof: part.unitCostXof,
         },
       ],
     }));
+    onConsumeInventoryPart?.(part.sku, 1);
   };
 
   const handleRemovePart = (lineId: string) => {
@@ -420,11 +444,16 @@ export function TechnicianWorkspace({
     const sigHash =
       activeMission.signatureHash ??
       `MX-${activeMission.reference.replace(/[^A-Z0-9]/gi, '').slice(-4)}-${Date.now().toString(36).toUpperCase().slice(-5)}`;
+    const todayStr = new Date().toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
     onUpdateWorkflowIntervention(activeMission.id, (prev) => ({
       ...prev,
       stage: 'facturation',
       status: 'Clôturée',
-      completedAt: `16 déc. 2026 · ${nowTime}`,
+      completedAt: `${todayStr} · ${nowTime}`,
       signedAt: prev.signedAt || nowTime,
       signatureHash: sigHash,
       gpsCompletion: gpsStamp,
@@ -432,7 +461,7 @@ export function TechnicianWorkspace({
         ...prev.auditTrail,
         {
           stage: 'signature',
-          timestamp: `Aujourd’hui · ${nowTime}`,
+          timestamp: `${todayStr} · ${nowTime}`,
           actor: prev.clientSignerName || user.fullName,
           note: `Clôture terrain & signature (${sigHash})`,
         },
@@ -1065,26 +1094,40 @@ export function TechnicianWorkspace({
                 <h3 className="font-display text-sm font-semibold text-[#0F172A]">
                   {t('tech.partsTitle')}
                 </h3>
-                <div className="flex gap-2">
-                  <select
-                    value={selectedSku}
-                    onChange={(e) => setSelectedSku(e.target.value)}
-                    className="flex-1 rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs focus:border-[#FF6B00] focus:outline-none"
-                  >
-                    {SPARE_PARTS_CATALOG.map((p) => (
-                      <option key={p.sku} value={p.sku}>
-                        {p.sku} — {p.name} (
-                        {formatMoney(p.unitPriceXof, company.currency)})
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <select
+                      value={selectedSku}
+                      onChange={(e) => setSelectedSku(e.target.value)}
+                      className="flex-1 rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs focus:border-[#FF6B00] focus:outline-none"
+                    >
+                      {inventory.map((p) => (
+                        <option key={p.id} value={p.sku}>
+                          {p.sku} — {p.name} (Stock: {p.quantityOnHand} ·{' '}
+                          {formatMoney(p.unitCostXof, company.currency)})
+                        </option>
+                      ))}
+                      <option value="__custom__">
+                        + Saisie pièce hors catalogue
                       </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={handleAddPart}
-                    className="rounded-md border border-[#CBD5E1] px-3 py-2 text-xs font-medium text-[#0F172A] hover:border-[#FF6B00] hover:text-[#D95200]"
-                  >
-                    {t('tech.addPart')}
-                  </button>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={handleAddPart}
+                      className="rounded-md border border-[#CBD5E1] px-3 py-2 text-xs font-medium text-[#0F172A] hover:border-[#FF6B00] hover:text-[#D95200]"
+                    >
+                      {t('tech.addPart')}
+                    </button>
+                  </div>
+                  {(selectedSku === '__custom__' || inventory.length === 0) && (
+                    <input
+                      type="text"
+                      value={customPartName}
+                      onChange={(e) => setCustomPartName(e.target.value)}
+                      placeholder="Désignation de la pièce consommée..."
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs focus:border-[#FF6B00] focus:outline-none"
+                    />
+                  )}
                 </div>
                 <ul className="divide-y divide-[#E2E8F0] text-xs">
                   {activeMission.partsUsed.map((part, idx) => (

@@ -1,31 +1,25 @@
-import {
+import type {
   ClientEquipmentItem,
   ClientHistoryEntry,
   ClientInvoiceItem,
   EnterpriseClientRecord,
-  INITIAL_CLIENT_EQUIPMENTS,
-  INITIAL_CLIENT_HISTORY,
-  INITIAL_CLIENT_INVOICES,
-  INITIAL_CLIENTS,
 } from '../data/clients-data';
-import {
+import type {
   EnterpriseContract,
   EnterpriseTechnician,
-  INITIAL_CONTRACTS,
-  INITIAL_TECHNICIANS,
 } from '../data/enterprise-dashboard-data';
-import {
-  createWorkflowDefaults,
-  INITIAL_WORKFLOW_INTERVENTIONS,
-  WorkflowIntervention,
-} from '../data/interventions-workflow-data';
-import { getRolePermissions } from '../modules/auth/permissions';
-import type { AuthContextUser, RoleCode } from '../modules/auth/types';
+import type { WorkflowIntervention } from '../data/interventions-workflow-data';
+import type { Permission, RoleCode } from '../modules/auth/types';
 import type { CurrencyCode } from './currency';
 import type { SupportedLanguage } from './i18n/types';
 
 export type PlanCode = 'starter' | 'growth' | 'enterprise';
-export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'suspended';
+export type SubscriptionStatus =
+  | 'trialing'
+  | 'active'
+  | 'past_due'
+  | 'suspended'
+  | 'canceled';
 export type BillingInterval = 'monthly' | 'annual';
 
 export interface TimezoneOption {
@@ -35,8 +29,8 @@ export interface TimezoneOption {
 }
 
 export const TIMEZONE_OPTIONS: readonly TimezoneOption[] = [
-  { id: 'Africa/Dakar', label: 'Africa/Dakar', offset: 'UTC+00:00' },
   { id: 'Africa/Conakry', label: 'Africa/Conakry', offset: 'UTC+00:00' },
+  { id: 'Africa/Dakar', label: 'Africa/Dakar', offset: 'UTC+00:00' },
   { id: 'Africa/Abidjan', label: 'Africa/Abidjan', offset: 'UTC+00:00' },
   { id: 'Africa/Bamako', label: 'Africa/Bamako', offset: 'UTC+00:00' },
   { id: 'Africa/Douala', label: 'Africa/Douala', offset: 'UTC+01:00' },
@@ -57,6 +51,8 @@ export function getDefaultTimezoneForCountry(country: string): string {
       return 'Africa/Bamako';
     case 'Cameroun':
       return 'Africa/Douala';
+    case 'Sénégal':
+      return 'Africa/Dakar';
     case 'France':
       return 'Europe/Paris';
     case 'United Kingdom':
@@ -64,7 +60,7 @@ export function getDefaultTimezoneForCountry(country: string): string {
     case 'United States':
       return 'America/New_York';
     default:
-      return 'Africa/Dakar';
+      return 'Africa/Conakry';
   }
 }
 
@@ -82,6 +78,7 @@ export interface SaasPlanSpec {
   highlights: string[];
 }
 
+// Reference catalog specifications used while public plans load from saas_plans table
 export const SAAS_PLANS: SaasPlanSpec[] = [
   {
     code: 'starter',
@@ -235,6 +232,9 @@ export interface SaasPaymentRecord {
   reference: string;
   companyId: string;
   companyName: string;
+  subscriptionId: string | null;
+  invoiceId: string | null;
+  direction: 'inbound_client' | 'saas_subscription';
   planCode: PlanCode;
   billingInterval: BillingInterval;
   amountXof: number;
@@ -259,17 +259,68 @@ export interface TenantSubscriptionUpdate {
 }
 
 export interface SaasAccountRecord {
-  id: string;
+  id: string; // company_users.id
+  userId: string | null; // profiles.id (auth.users.id) once confirmed
   email: string;
-  passwordHint: string;
   fullName: string;
   jobTitle: string;
   companyId: string;
+  roleId: string;
   roleCode: RoleCode;
   roleName: string;
   clientId: string | null;
   technicianId: string | null;
   isActive: boolean;
+}
+
+export interface ScopedRoleRecord {
+  id: string;
+  companyId: string | null;
+  code: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  isSystem: boolean;
+}
+
+export interface ScopedInventoryItem {
+  id: string;
+  companyId: string;
+  compatibleEquipmentId: string | null;
+  sku: string;
+  name: string;
+  category: string;
+  warehouseLocation: string;
+  unit: string;
+  quantityOnHand: number;
+  minimumThreshold: number;
+  unitCostXof: number;
+  currency: CurrencyCode;
+  supplierName: string;
+  lastRestockedAt: string | null;
+}
+
+export interface ScopedAuditLog {
+  id: string;
+  companyId: string;
+  clientId: string | null;
+  actorUserId: string | null;
+  actorName: string;
+  category:
+    | 'Intervention'
+    | 'Facturation'
+    | 'Contrat'
+    | 'Préventif'
+    | 'Sécurité'
+    | 'Système';
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  reference: string;
+  equipmentTag: string | null;
+  summary: string;
+  outcome: string;
+  createdAt: string;
 }
 
 // Tenant-scoped operational records
@@ -295,512 +346,3 @@ export interface ScopedQuotation {
   totalXof: number;
   status: 'Brouillon' | 'Envoyé' | 'Accepté';
 }
-
-export const INITIAL_SAAS_PAYMENTS: SaasPaymentRecord[] = [
-  {
-    id: 'pay-saas-1',
-    reference: 'NS-PAY-2026-0891',
-    companyId: 'comp-sonacos',
-    companyName: 'SONACOS Services Industriels',
-    planCode: 'growth',
-    billingInterval: 'monthly',
-    amountXof: 240000,
-    currency: 'XOF',
-    method: 'Wave Business',
-    status: 'Payé',
-    paidAt: '14 déc. 2026',
-    periodLabel: 'Déc. 2026',
-    notes: 'Règlement mensuel automatique validé',
-  },
-  {
-    id: 'pay-saas-2',
-    reference: 'NS-PAY-2026-0892',
-    companyId: 'comp-ivoire',
-    companyName: 'Ivoire Énergie & Froid',
-    planCode: 'growth',
-    billingInterval: 'monthly',
-    amountXof: 240000,
-    currency: 'XOF',
-    method: 'Orange Money',
-    status: 'En attente',
-    paidAt: '20 déc. 2026',
-    periodLabel: 'Déc. 2026 (Fin essai)',
-    notes: 'Activation prévue à la fin des 14 jours d’essai',
-  },
-  {
-    id: 'pay-saas-3',
-    reference: 'NS-PAY-2026-0840',
-    companyId: 'comp-sahel',
-    companyName: 'Sahel Équipements Pro',
-    planCode: 'starter',
-    billingInterval: 'monthly',
-    amountXof: 95000,
-    currency: 'XOF',
-    method: 'Virement Bancaire',
-    status: 'Échoué',
-    paidAt: '02 oct. 2025',
-    periodLabel: 'Oct. 2025',
-    notes: 'Virement rejeté · locataire suspendu en attente de régularisation',
-  },
-];
-
-export const INITIAL_COMPANIES: TenantCompanyRecord[] = [
-  {
-    id: 'comp-novasuite',
-    slug: 'novasuite-hq',
-    name: 'NovaSuite Africa HQ',
-    logoUrl: null,
-    address: 'Immeuble Horizon, Rue Carnot x Salva, Plateau',
-    phone: '+221 33 889 42 00',
-    email: 'contact@novasuite.africa',
-    website: 'https://novasuite.africa',
-    country: 'Sénégal',
-    city: 'Dakar',
-    taxNumber: 'SN-DKR-998201-A',
-    rccm: 'SN-DKR-2024-B-1290',
-    language: 'fr',
-    currency: 'XOF',
-    timezone: 'Africa/Dakar',
-    mobileMoney: {
-      orangeMoneyNumber: '+221 77 000 00 00',
-      mtnMoMoNumber: '+221 76 000 00 00',
-      waveMerchantId: 'WAVE-NOVASUITE-HQ',
-      bankTransferDetails: 'BICIS Sénégal SN012 01020 02938475621 89',
-    },
-    status: 'active',
-    createdAt: '01 janv. 2024',
-    subscription: {
-      id: 'sub-hq',
-      companyId: 'comp-novasuite',
-      planCode: 'enterprise',
-      status: 'active',
-      billingInterval: 'annual',
-      trialDaysRemaining: 0,
-      trialEndsAt: '—',
-      nextBillingDate: '01 janv. 2027',
-      seatLimit: 250,
-      equipmentLimit: 10000,
-      monthlyPriceXof: 472000,
-    },
-  },
-  {
-    id: 'comp-sonacos',
-    slug: 'sonacos-maintenance',
-    name: 'SONACOS Services Industriels',
-    logoUrl: null,
-    address: 'Zone Industrielle Bel-Air, Km 3,5 Route de Rufisque',
-    phone: '+221 33 849 18 50',
-    email: 'contact@sonacos-maintenance.sn',
-    website: 'https://sonacos-maintenance.sn',
-    country: 'Sénégal',
-    city: 'Dakar',
-    taxNumber: 'SN-DKR-441209-B',
-    rccm: 'SN-DKR-2018-B-4410',
-    language: 'fr',
-    currency: 'XOF',
-    timezone: 'Africa/Dakar',
-    mobileMoney: {
-      orangeMoneyNumber: '+221 77 412 89 00',
-      mtnMoMoNumber: '+221 76 555 12 34',
-      waveMerchantId: 'WAVE-SONACOS-IND',
-      bankTransferDetails: 'SGBS Sénégal SN008 03020 09876543210 44',
-    },
-    status: 'active',
-    createdAt: '14 janv. 2024',
-    subscription: {
-      id: 'sub-sonacos',
-      companyId: 'comp-sonacos',
-      planCode: 'growth',
-      status: 'active',
-      billingInterval: 'monthly',
-      trialDaysRemaining: 0,
-      trialEndsAt: '—',
-      nextBillingDate: '14 janv. 2027',
-      seatLimit: 40,
-      equipmentLimit: 1000,
-      monthlyPriceXof: 240000,
-    },
-  },
-  {
-    id: 'comp-ivoire',
-    slug: 'ivoire-energie-tech',
-    name: 'Ivoire Énergie & Froid',
-    logoUrl: null,
-    address: 'Boulevard de Marseille, Zone 4C, Marcory',
-    phone: '+225 27 21 35 64 80',
-    email: 'support@ivoire-energie.ci',
-    website: 'https://ivoire-energie.ci',
-    country: 'Côte d’Ivoire',
-    city: 'Abidjan',
-    taxNumber: 'CI-ABJ-2022-B-9912',
-    rccm: 'CI-ABJ-03-2021-M-11029',
-    language: 'fr',
-    currency: 'XOF',
-    timezone: 'Africa/Abidjan',
-    mobileMoney: {
-      orangeMoneyNumber: '+225 07 00 11 22 33',
-      mtnMoMoNumber: '+225 05 44 55 66 77',
-      waveMerchantId: 'WAVE-IVOIRE-FROID',
-      bankTransferDetails: 'ECOBANK CI031 01020 88291029384 12',
-    },
-    status: 'active',
-    createdAt: '06 déc. 2026',
-    subscription: {
-      id: 'sub-ivoire',
-      companyId: 'comp-ivoire',
-      planCode: 'growth',
-      status: 'trialing',
-      billingInterval: 'monthly',
-      trialDaysRemaining: 5,
-      trialEndsAt: '20 déc. 2026',
-      nextBillingDate: '20 déc. 2026',
-      seatLimit: 40,
-      equipmentLimit: 1000,
-      monthlyPriceXof: 240000,
-    },
-  },
-  {
-    id: 'comp-sahel',
-    slug: 'sahel-equipements',
-    name: 'Sahel Équipements Pro',
-    logoUrl: null,
-    address: 'Avenue de l’OUA, Zone Industrielle Sotuba',
-    phone: '+223 20 21 74 10',
-    email: 'direction@sahel-equipements.ml',
-    website: 'https://sahel-equipements.ml',
-    country: 'Mali',
-    city: 'Bamako',
-    taxNumber: 'ML-BKO-2020-T-8812',
-    rccm: 'ML-BKO-2020-B-3310',
-    language: 'fr',
-    currency: 'XOF',
-    timezone: 'Africa/Bamako',
-    mobileMoney: {
-      orangeMoneyNumber: '+223 70 00 11 22',
-      mtnMoMoNumber: '+223 75 44 33 22',
-      waveMerchantId: 'WAVE-SAHEL-PRO',
-      bankTransferDetails: 'BDM Mali ML052 01020 33445566778 90',
-    },
-    status: 'suspended',
-    createdAt: '18 sept. 2025',
-    subscription: {
-      id: 'sub-sahel',
-      companyId: 'comp-sahel',
-      planCode: 'starter',
-      status: 'suspended',
-      billingInterval: 'monthly',
-      trialDaysRemaining: 0,
-      trialEndsAt: '02 oct. 2025',
-      nextBillingDate: 'Impayé',
-      seatLimit: 10,
-      equipmentLimit: 150,
-      monthlyPriceXof: 95000,
-    },
-  },
-];
-
-export const INITIAL_ACCOUNTS: SaasAccountRecord[] = [
-  {
-    id: 'usr-super',
-    email: 'superadmin@novasuite.africa',
-    passwordHint: 'NovaSuite2026!',
-    fullName: 'Seydou Ba',
-    jobTitle: 'Platform Architect · NovaSuite',
-    companyId: 'comp-novasuite',
-    roleCode: 'super_admin',
-    roleName: 'NovaSuite Super Admin',
-    clientId: null,
-    technicianId: null,
-    isActive: true,
-  },
-  {
-    id: 'usr-sonacos-admin',
-    email: 'direction@sonacos-maintenance.sn',
-    passwordHint: 'Sonacos2026!',
-    fullName: 'Ndeye Fatou Diagne',
-    jobTitle: 'Directrice Générale',
-    companyId: 'comp-sonacos',
-    roleCode: 'company_admin',
-    roleName: 'Company Admin',
-    clientId: null,
-    technicianId: null,
-    isActive: true,
-  },
-  {
-    id: 'usr-sonacos-ops',
-    email: 'operations@sonacos-maintenance.sn',
-    passwordHint: 'Ops2026!',
-    fullName: 'Mamadou Lamine Faye',
-    jobTitle: 'Operations Manager',
-    companyId: 'comp-sonacos',
-    roleCode: 'technical_manager',
-    roleName: 'Operations Manager',
-    clientId: null,
-    technicianId: null,
-    isActive: true,
-  },
-  {
-    id: 'usr-sonacos-tech',
-    email: 'amadou.diallo@sonacos-maintenance.sn',
-    passwordHint: 'Tech2026!',
-    fullName: 'Amadou Diallo',
-    jobTitle: 'Technicien Froid Industriel',
-    companyId: 'comp-sonacos',
-    roleCode: 'technician',
-    roleName: 'Technician',
-    clientId: null,
-    technicianId: 'tech-1',
-    isActive: true,
-  },
-  {
-    id: 'usr-sonacos-client',
-    email: 'c.mbaye@soboa-industrie.sn',
-    passwordHint: 'Client2026!',
-    fullName: 'Cheikh Mbaye (Brasserie SOBOA)',
-    jobTitle: 'Directeur Technique Client',
-    companyId: 'comp-sonacos',
-    roleCode: 'client',
-    roleName: 'Client',
-    clientId: 'cli-1',
-    technicianId: null,
-    isActive: true,
-  },
-  {
-    id: 'usr-ivoire-admin',
-    email: 'admin@ivoire-energie.ci',
-    passwordHint: 'Ivoire2026!',
-    fullName: 'Koffi Serge Brou',
-    jobTitle: 'Directeur Associé',
-    companyId: 'comp-ivoire',
-    roleCode: 'company_admin',
-    roleName: 'Company Admin',
-    clientId: null,
-    technicianId: null,
-    isActive: true,
-  },
-  {
-    id: 'usr-sahel-admin',
-    email: 'admin@sahel-equipements.ml',
-    passwordHint: 'Sahel2026!',
-    fullName: 'Bakary Coulibaly',
-    jobTitle: 'Gérant',
-    companyId: 'comp-sahel',
-    roleCode: 'company_admin',
-    roleName: 'Company Admin',
-    clientId: null,
-    technicianId: null,
-    isActive: true,
-  },
-];
-
-export function buildAuthContextUser(
-  account: SaasAccountRecord,
-  companies: TenantCompanyRecord[],
-): AuthContextUser {
-  const company =
-    companies.find((c) => c.id === account.companyId) ?? companies[0];
-
-  return {
-    id: account.id,
-    email: account.email,
-    fullName: account.fullName,
-    companyId: company.id,
-    company: {
-      id: company.id,
-      slug: company.slug,
-      name: company.name,
-      status: company.status,
-    },
-    roleId: `role-${account.roleCode}`,
-    roleCode: account.roleCode,
-    roleName: account.roleName,
-    clientId: account.clientId,
-    isActive: account.isActive,
-    permissions: [...getRolePermissions(account.roleCode)],
-  };
-}
-
-// Seed tenant-scoped operational datasets (SONACOS + isolated Ivoire Énergie records)
-export const INITIAL_SCOPED_CLIENTS: ScopedClient[] = [
-  ...INITIAL_CLIENTS.map((c) => ({ ...c, companyId: 'comp-sonacos' })),
-  {
-    id: 'cli-ivoire-1',
-    companyId: 'comp-ivoire',
-    code: 'CLI-ABJ-001',
-    name: 'SOLIBRA Abidjan',
-    industry: 'Boissons & Embouteillage',
-    city: 'Abidjan',
-    country: 'Côte d’Ivoire',
-    address: 'Zone 3 Treichville, Abidjan',
-    taxId: 'CI-ABJ-2019-B-4401',
-    status: 'Actif',
-    primaryContact: {
-      name: 'Adjoua Konan',
-      role: 'Responsable Utilités',
-      email: 'a.konan@solibra-ci.com',
-      phone: '+225 07 12 45 90 11',
-    },
-    totalRevenueYtdXof: 42600000,
-    openBalanceXof: 3800000,
-    slaScorePct: 97.2,
-    createdAt: '06 déc. 2026',
-    accountNotes: 'Installation groupes froids industriels sur site Zone 3.',
-  },
-];
-
-export const INITIAL_SCOPED_EQUIPMENTS: ScopedEquipment[] = [
-  ...INITIAL_CLIENT_EQUIPMENTS.map((e) => ({ ...e, companyId: 'comp-sonacos' })),
-  {
-    id: 'eq-ivoire-1',
-    companyId: 'comp-ivoire',
-    clientId: 'cli-ivoire-1',
-    assetTag: 'EQ-IVR-0012',
-    name: 'Centrale Frigorifique Mycom N6WB',
-    category: 'Froid industriel',
-    location: 'Ligne Embouteillage 1',
-    criticality: 'Critique',
-    status: 'Opérationnel',
-    meterReading: '5 420 h',
-    lastServiceDate: '12 déc. 2026',
-  },
-];
-
-export const INITIAL_SCOPED_HISTORY: ScopedHistory[] = [
-  ...INITIAL_CLIENT_HISTORY.map((h) => ({ ...h, companyId: 'comp-sonacos' })),
-  {
-    id: 'hist-ivoire-1',
-    companyId: 'comp-ivoire',
-    clientId: 'cli-ivoire-1',
-    reference: 'INT-ABJ-0102',
-    date: '12 déc. 2026 · 10:15',
-    category: 'Préventif',
-    summary: 'Inspection mensuelle centrale Mycom N6WB',
-    actor: 'Kouassi Yao',
-    outcome: 'Clôturée · SLA respecté',
-  },
-];
-
-export const INITIAL_SCOPED_INVOICES: ScopedInvoice[] = [
-  ...INITIAL_CLIENT_INVOICES.map((i) => ({ ...i, companyId: 'comp-sonacos' })),
-  {
-    id: 'inv-ivoire-1',
-    companyId: 'comp-ivoire',
-    clientId: 'cli-ivoire-1',
-    invoiceNumber: 'FAC-ABJ-0104',
-    contractRef: 'CTR-ABJ-001',
-    issuedAt: '08 déc. 2026',
-    dueAt: '07 janv. 2027',
-    subtotalXof: 3220339,
-    taxXof: 579661,
-    totalXof: 3800000,
-    status: 'Émise',
-  },
-];
-
-export const INITIAL_SCOPED_CONTRACTS: ScopedContract[] = [
-  ...INITIAL_CONTRACTS.map((c) => ({ ...c, companyId: 'comp-sonacos' })),
-  {
-    id: 'ctr-ivoire-1',
-    companyId: 'comp-ivoire',
-    contractNumber: 'CTR-ABJ-001',
-    clientName: 'SOLIBRA Abidjan',
-    sector: 'Agroalimentaire',
-    contractType: 'Full Service',
-    monthlyValueXof: 3800000,
-    slaCompliancePct: 97.2,
-    renewalDate: '06 déc. 2027',
-    daysUntilRenewal: 356,
-    status: 'Actif',
-    coveredEquipments: 14,
-  },
-];
-
-export const INITIAL_SCOPED_TECHNICIANS: ScopedTechnician[] = [
-  ...INITIAL_TECHNICIANS.map((t) => ({ ...t, companyId: 'comp-sonacos' })),
-  {
-    id: 'tech-ivoire-1',
-    companyId: 'comp-ivoire',
-    fullName: 'Kouamé N’Guessan',
-    specialty: 'Froid & Énergie HT',
-    zone: 'Abidjan Zone 3 & Vridi',
-    status: 'Disponible',
-    activeInterventions: 1,
-    completedThisMonth: 11,
-    utilizationPct: 72,
-    slaRatePct: 97.5,
-    currentAssignment: 'Poste prêt · Zone 3 Abidjan',
-  },
-];
-
-export const INITIAL_SCOPED_INTERVENTIONS: ScopedIntervention[] = [
-  ...INITIAL_WORKFLOW_INTERVENTIONS.map((w) => ({
-    ...w,
-    companyId: 'comp-sonacos',
-  })),
-  {
-    ...createWorkflowDefaults({
-      id: 'int-ivoire-1',
-      reference: 'INT-ABJ-0108',
-      title: 'Contrôle pression condenseur centrale Mycom',
-      clientName: 'SOLIBRA Abidjan',
-      siteCity: 'Abidjan',
-      equipmentName: 'Centrale Frigorifique Mycom N6WB',
-      assetTag: 'EQ-IVR-0012',
-      interventionType: 'Préventive',
-      priority: 'Haute',
-      status: 'Planifiée',
-      technicianId: 'tech-ivoire-1',
-      technicianName: 'Kouamé N’Guessan',
-      slaDeadline: 'Demain 14:00',
-      scheduledSlot: 'Demain 09:00',
-      estimatedRevenueXof: 1150000,
-    }),
-    companyId: 'comp-ivoire',
-    stage: 'assignation',
-  },
-];
-
-export const INITIAL_SCOPED_QUOTATIONS: ScopedQuotation[] = [
-  {
-    id: 'qt-sonacos-1',
-    companyId: 'comp-sonacos',
-    clientId: 'cli-1',
-    clientName: 'Brasserie SOBOA',
-    quoteNumber: 'DEV-DKR-2026-041',
-    title: 'Révision complète groupe froid Carrier 30XA & remplacement pressostat',
-    issuedAt: '10 déc. 2026',
-    validUntil: '09 janv. 2027',
-    subtotalXof: 2450000,
-    taxXof: 441000,
-    totalXof: 2891000,
-    status: 'Envoyé',
-  },
-  {
-    id: 'qt-sonacos-2',
-    companyId: 'comp-sonacos',
-    clientId: 'cli-2',
-    clientName: 'Port Autonome de Dakar',
-    quoteNumber: 'DEV-DKR-2026-042',
-    title: 'Contrat annuel maintenance préventive groupes électrogènes CAT C27',
-    issuedAt: '12 déc. 2026',
-    validUntil: '11 janv. 2027',
-    subtotalXof: 6800000,
-    taxXof: 1224000,
-    totalXof: 8024000,
-    status: 'Accepté',
-  },
-  {
-    id: 'qt-ivoire-1',
-    companyId: 'comp-ivoire',
-    clientId: 'cli-ivoire-1',
-    clientName: 'SOLIBRA Abidjan',
-    quoteNumber: 'DEV-ABJ-2026-014',
-    title: 'Audit vibratoire et étalonnage capteurs centrale Mycom N6WB',
-    issuedAt: '11 déc. 2026',
-    validUntil: '10 janv. 2027',
-    subtotalXof: 1850000,
-    taxXof: 333000,
-    totalXof: 2183000,
-    status: 'Envoyé',
-  },
-];

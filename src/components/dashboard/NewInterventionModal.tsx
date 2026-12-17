@@ -1,8 +1,9 @@
 import { X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useCurrency } from '../../core/CurrencyContext';
-import { useI18n } from '../../core/i18n/I18nContext';
 import { resolveSiteCoordinates } from '../../core/gps';
+import { useI18n } from '../../core/i18n/I18nContext';
+import type { ScopedClient, ScopedEquipment } from '../../core/saas-store';
 import {
   EnterpriseIntervention,
   EnterpriseTechnician,
@@ -13,32 +14,69 @@ import {
 interface NewInterventionModalProps {
   open: boolean;
   technicians: EnterpriseTechnician[];
+  clients?: ScopedClient[];
+  equipments?: ScopedEquipment[];
+  defaultCity?: string;
   onClose: () => void;
-  onCreate: (item: EnterpriseIntervention) => void;
+  onCreate: (
+    item: EnterpriseIntervention & { clientId?: string | null; equipmentId?: string | null },
+  ) => void;
 }
 
 export function NewInterventionModal({
   open,
   technicians,
+  clients = [],
+  equipments = [],
+  defaultCity = 'Conakry',
   onClose,
   onCreate,
 }: NewInterventionModalProps) {
   const { t, translateValue } = useI18n();
   const { currency } = useCurrency();
 
-  const [clientName, setClientName] = useState('Brasserie SOBOA');
-  const [siteCity, setSiteCity] = useState('Dakar');
-  const [equipmentName, setEquipmentName] = useState('Groupe Froid Carrier 30XA');
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const [selectedClientId, setSelectedClientId] = useState<string>('');
+  const [clientName, setClientName] = useState('');
+  const [siteCity, setSiteCity] = useState(defaultCity);
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string>('');
+  const [equipmentName, setEquipmentName] = useState('');
   const [title, setTitle] = useState('');
   const [interventionType, setInterventionType] =
     useState<InterventionType>('Corrective');
   const [priority, setPriority] = useState<InterventionPriority>('Haute');
-  const [technicianId, setTechnicianId] = useState<string>('tech-4');
-  const [scheduledDate, setScheduledDate] = useState<string>('2026-12-16');
+  const [technicianId, setTechnicianId] = useState<string>('');
+  const [scheduledDate, setScheduledDate] = useState<string>(todayIso);
   const [scheduledHour, setScheduledHour] = useState<number>(14);
-  const [estimatedRevenueXof, setEstimatedRevenueXof] = useState('1250000');
+  const [estimatedRevenueXof, setEstimatedRevenueXof] = useState('0');
 
   if (!open) return null;
+
+  const handleSelectClient = (cid: string) => {
+    setSelectedClientId(cid);
+    const cli = clients.find((c) => c.id === cid);
+    if (cli) {
+      setClientName(cli.name);
+      setSiteCity(cli.city || defaultCity);
+    }
+  };
+
+  const handleSelectEquipment = (eid: string) => {
+    setSelectedEquipmentId(eid);
+    const eq = equipments.find((e) => e.id === eid);
+    if (eq) {
+      setEquipmentName(eq.name);
+      if (!selectedClientId && eq.clientId) {
+        const cli = clients.find((c) => c.id === eq.clientId);
+        if (cli) {
+          setSelectedClientId(cli.id);
+          setClientName(cli.name);
+          setSiteCity(cli.city || defaultCity);
+        }
+      }
+    }
+  };
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -46,33 +84,34 @@ export function NewInterventionModal({
     if (!cleanTitle) return;
 
     const assignedTech = technicians.find((tech) => tech.id === technicianId);
-    const randomNum = Math.floor(421 + Math.random() * 500);
+    const linkedEq = equipments.find((eq) => eq.id === selectedEquipmentId);
+    const yr = new Date().getFullYear();
+    const randomNum = Math.floor(100 + Math.random() * 899);
     const revenue = Math.max(0, Number(estimatedRevenueXof) || 0);
-    const cityClean = siteCity.trim() || 'Dakar';
-    const coords = resolveSiteCoordinates(cityClean);
-    const dayLabel =
-      scheduledDate === '2026-12-16'
-        ? 'Aujourd’hui'
-        : scheduledDate === '2026-12-17'
-          ? 'Demain'
-          : scheduledDate;
+    const cityClean = siteCity.trim() || defaultCity;
+    const coords = linkedEq?.siteCoords ?? resolveSiteCoordinates(cityClean);
 
     onCreate({
       id: `int-${Date.now()}`,
-      reference: `INT-2026-0${randomNum}`,
+      reference: `INT-${yr}-0${randomNum}`,
       title: cleanTitle,
+      clientId: selectedClientId || linkedEq?.clientId || null,
+      equipmentId: selectedEquipmentId || null,
       clientName: clientName.trim() || 'Client Industriel',
       siteCity: cityClean,
       equipmentName: equipmentName.trim() || 'Équipement principal',
-      assetTag: `EQ-${cityClean.slice(0, 3).toUpperCase()}-0${randomNum}`,
+      assetTag:
+        linkedEq?.assetTag ||
+        `EQ-${cityClean.slice(0, 3).toUpperCase()}-0${randomNum}`,
       interventionType,
       priority,
       status: assignedTech ? 'Planifiée' : 'Ouverte',
       technicianId: assignedTech ? assignedTech.id : null,
       technicianName: assignedTech ? assignedTech.fullName : 'Non affecté',
-      slaDeadline: priority === 'Urgente' ? 'Aujourd’hui 19:00' : 'Demain 17:00',
+      slaDeadline:
+        priority === 'Urgente' ? `${todayIso} 19:00` : `${scheduledDate} 17:00`,
       scheduledSlot: assignedTech
-        ? `${dayLabel} ${String(scheduledHour).padStart(2, '0')}:00`
+        ? `${scheduledDate} ${String(scheduledHour).padStart(2, '0')}:00`
         : 'À dispatcher',
       scheduledDate,
       scheduledHour,
@@ -88,6 +127,10 @@ export function NewInterventionModal({
     setTitle('');
     onClose();
   };
+
+  const clientEquipments = selectedClientId
+    ? equipments.filter((e) => e.clientId === selectedClientId)
+    : equipments;
 
   return (
     <div
@@ -124,7 +167,10 @@ export function NewInterventionModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs">
+        <form
+          onSubmit={handleSubmit}
+          className="p-6 space-y-4 text-xs max-h-[85vh] overflow-y-auto"
+        >
           <div className="space-y-1.5">
             <label
               htmlFor="int-title"
@@ -143,6 +189,30 @@ export function NewInterventionModal({
             />
           </div>
 
+          {clients.length > 0 && (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="int-client-select"
+                className="block font-medium text-[#334155]"
+              >
+                Client enregistré
+              </label>
+              <select
+                id="int-client-select"
+                value={selectedClientId}
+                onChange={(e) => handleSelectClient(e.target.value)}
+                className="w-full rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0F172A] focus:border-[#FF6B00] focus:outline-none"
+              >
+                <option value="">Saisie libre / Nouveau site</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.city})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label
@@ -154,8 +224,10 @@ export function NewInterventionModal({
               <input
                 id="int-client"
                 type="text"
+                required
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
+                placeholder="Nom du client"
                 className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-xs text-[#0F172A] focus:border-[#FF6B00] focus:outline-none"
               />
             </div>
@@ -177,6 +249,30 @@ export function NewInterventionModal({
             </div>
           </div>
 
+          {clientEquipments.length > 0 && (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="int-equipment-select"
+                className="block font-medium text-[#334155]"
+              >
+                Équipement du parc
+              </label>
+              <select
+                id="int-equipment-select"
+                value={selectedEquipmentId}
+                onChange={(e) => handleSelectEquipment(e.target.value)}
+                className="w-full rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0F172A] focus:border-[#FF6B00] focus:outline-none"
+              >
+                <option value="">Saisie libre</option>
+                {clientEquipments.map((eq) => (
+                  <option key={eq.id} value={eq.id}>
+                    {eq.assetTag} · {eq.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <label
               htmlFor="int-equipment"
@@ -187,8 +283,10 @@ export function NewInterventionModal({
             <input
               id="int-equipment"
               type="text"
+              required
               value={equipmentName}
               onChange={(e) => setEquipmentName(e.target.value)}
+              placeholder="Ex : Groupe électrogène 500 kVA"
               className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-xs text-[#0F172A] focus:border-[#FF6B00] focus:outline-none"
             />
           </div>
@@ -273,7 +371,7 @@ export function NewInterventionModal({
                 id="int-amount"
                 type="number"
                 min={0}
-                step={10000}
+                step={1000}
                 value={estimatedRevenueXof}
                 onChange={(e) => setEstimatedRevenueXof(e.target.value)}
                 className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono text-xs text-[#0F172A] focus:border-[#FF6B00] focus:outline-none"
@@ -289,16 +387,13 @@ export function NewInterventionModal({
               >
                 {t('plan.dateLabel')}
               </label>
-              <select
+              <input
                 id="int-date"
+                type="date"
                 value={scheduledDate}
                 onChange={(e) => setScheduledDate(e.target.value)}
                 className="w-full rounded-md border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-2 text-xs text-[#0F172A] focus:border-[#FF6B00] focus:outline-none"
-              >
-                <option value="2026-12-16">2026-12-16</option>
-                <option value="2026-12-17">2026-12-17</option>
-                <option value="2026-12-18">2026-12-18</option>
-              </select>
+              />
             </div>
             <div className="space-y-1.5">
               <label

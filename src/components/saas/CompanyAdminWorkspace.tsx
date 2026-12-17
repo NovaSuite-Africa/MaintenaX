@@ -1,12 +1,16 @@
 import {
   Building,
+  ClipboardCheck,
   CreditCard,
   FileSpreadsheet,
   FileText,
   LayoutDashboard,
+  Package,
   Printer,
   Settings,
   Shield,
+  ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -20,16 +24,19 @@ import {
   SAAS_PLANS,
   type SaasPlanSpec,
   SaasAccountRecord,
+  ScopedAuditLog,
   ScopedClient,
   ScopedContract,
   ScopedEquipment,
   ScopedHistory,
   ScopedIntervention,
+  ScopedInventoryItem,
   ScopedInvoice,
   ScopedQuotation,
+  ScopedRoleRecord,
   TenantCompanyRecord,
 } from '../../core/saas-store';
-import type { AuthContextUser, RoleCode } from '../../modules/auth/types';
+import type { AuthContextUser, Permission, RoleCode } from '../../modules/auth/types';
 import {
   buildBrandedInvoiceHtml,
   printHtmlAsPdf,
@@ -38,8 +45,11 @@ import { CurrencySwitcher } from '../brand/CurrencySwitcher';
 import { ClientsModule } from '../clients/ClientsModule';
 import { ContractsPanel } from '../dashboard/ContractsPanel';
 import { RevenueChartPanel } from '../dashboard/RevenueChartPanel';
+import { InventoryManagementPanel } from '../operations/InventoryManagementPanel';
+import { AuditLogsPanel } from './AuditLogsPanel';
 import { CompanySettingsView } from './CompanySettingsView';
 import { DocumentCenterView } from './DocumentCenterView';
+import { RolesManagementPanel } from './RolesManagementPanel';
 import { WorkspaceNavItem, WorkspaceShell } from './WorkspaceShell';
 
 interface CompanyAdminWorkspaceProps {
@@ -48,40 +58,77 @@ interface CompanyAdminWorkspaceProps {
   company: TenantCompanyRecord;
   plans?: SaasPlanSpec[];
   companyAccounts: SaasAccountRecord[];
+  roles?: ScopedRoleRecord[];
   clients: ScopedClient[];
   equipments: ScopedEquipment[];
   history: ScopedHistory[];
   contracts: ScopedContract[];
+  inventory?: ScopedInventoryItem[];
   invoices: ScopedInvoice[];
   quotations: ScopedQuotation[];
   interventions: ScopedIntervention[];
+  auditLogs?: ScopedAuditLog[];
   onNavigate: (path: string) => void;
   onSignOut: () => void;
   onCreateClient: (client: Omit<ScopedClient, 'companyId'>) => void;
   onUpdateClientNotes: (clientId: string, notes: string) => void;
+  onDeleteClient?: (clientId: string) => void;
   onAddEquipment: (equipment: Omit<ScopedEquipment, 'companyId'>) => void;
+  onCreateContract?: (
+    contract: Omit<ScopedContract, 'id' | 'companyId'> & { clientId: string },
+  ) => void;
   onRenewContract: (contractId: string) => void;
+  onDeleteContract?: (contractId: string) => void;
   onMarkInvoicePaid: (invoiceId: string) => void;
+  onDeleteInvoice?: (invoiceId: string) => void;
   onCreateQuotation: (quotation: ScopedQuotation) => void;
+  onCreateInventoryItem?: (
+    item: Omit<ScopedInventoryItem, 'id' | 'companyId' | 'lastRestockedAt'>,
+  ) => void;
+  onUpdateInventoryItem?: (
+    itemId: string,
+    updates: Partial<
+      Pick<
+        ScopedInventoryItem,
+        'quantityOnHand' | 'minimumThreshold' | 'unitCostXof' | 'warehouseLocation'
+      >
+    >,
+  ) => void;
+  onDeleteInventoryItem?: (itemId: string) => void;
   onChangeCompanyCurrency: (companyId: string, currency: CurrencyCode) => void;
   onUpdateCompanyProfile: (
     companyId: string,
     update: CompanyProfileUpdate,
   ) => void;
-  onUpdateCompanySubscription: (
+  onRequestPlanChange?: (
     companyId: string,
     planCode: PlanCode,
     interval: BillingInterval,
-    activatePaidNow: boolean,
   ) => void;
-  onUpdateMemberRole: (accountId: string, roleCode: RoleCode) => void;
+  onUpdateMemberRole: (
+    accountId: string,
+    roleCode: RoleCode,
+    roleId?: string,
+  ) => void;
   onToggleMemberActive: (accountId: string) => void;
   onInviteMember: (
     fullName: string,
     email: string,
     jobTitle: string,
     roleCode: RoleCode,
+    roleId?: string,
+    clientId?: string | null,
   ) => void;
+  onCreateCustomRole?: (
+    name: string,
+    description: string,
+    permissions: Permission[],
+  ) => Promise<void> | void;
+  onUpdateCustomRolePermissions?: (
+    roleId: string,
+    permissions: Permission[],
+  ) => Promise<void> | void;
+  onDeleteCustomRole?: (roleId: string) => Promise<void> | void;
 }
 
 export function CompanyAdminWorkspace({
@@ -90,27 +137,40 @@ export function CompanyAdminWorkspace({
   company,
   plans = SAAS_PLANS,
   companyAccounts,
+  roles = [],
   clients,
   equipments,
   history,
   contracts,
+  inventory = [],
   invoices,
   quotations,
   interventions,
+  auditLogs = [],
   onNavigate,
   onSignOut,
   onCreateClient,
   onUpdateClientNotes,
+  onDeleteClient,
   onAddEquipment,
+  onCreateContract,
   onRenewContract,
+  onDeleteContract,
   onMarkInvoicePaid,
+  onDeleteInvoice,
   onCreateQuotation,
+  onCreateInventoryItem,
+  onUpdateInventoryItem,
+  onDeleteInventoryItem,
   onChangeCompanyCurrency,
   onUpdateCompanyProfile,
-  onUpdateCompanySubscription,
+  onRequestPlanChange,
   onUpdateMemberRole,
   onToggleMemberActive,
   onInviteMember,
+  onCreateCustomRole,
+  onUpdateCustomRolePermissions,
+  onDeleteCustomRole,
 }: CompanyAdminWorkspaceProps) {
   const { t, lang, translateValue } = useI18n();
   const { formatMoney } = useCurrency();
@@ -128,6 +188,12 @@ export function CompanyAdminWorkspace({
       label: t('admin.nav.clients'),
       path: `${base}/clients`,
       icon: Building,
+    },
+    {
+      id: 'inventory',
+      label: 'Stocks & Pièces',
+      path: `${base}/inventory`,
+      icon: Package,
     },
     {
       id: 'billing',
@@ -148,6 +214,18 @@ export function CompanyAdminWorkspace({
       icon: Users,
     },
     {
+      id: 'roles',
+      label: 'Rôles RBAC',
+      path: `${base}/roles`,
+      icon: ShieldCheck,
+    },
+    {
+      id: 'audit',
+      label: 'Audit',
+      path: `${base}/audit`,
+      icon: ClipboardCheck,
+    },
+    {
       id: 'subscription',
       label: t('admin.nav.subscription'),
       path: `${base}/subscription`,
@@ -163,23 +241,36 @@ export function CompanyAdminWorkspace({
 
   const activeNavId = currentPath.includes('/clients')
     ? 'clients'
-    : currentPath.includes('/billing')
-      ? 'billing'
-      : currentPath.includes('/documents')
-        ? 'documents'
-        : currentPath.includes('/team')
-          ? 'team'
-          : currentPath.includes('/subscription')
-            ? 'subscription'
-            : currentPath.includes('/settings')
-              ? 'settings'
-              : 'overview';
+    : currentPath.includes('/inventory')
+      ? 'inventory'
+      : currentPath.includes('/billing')
+        ? 'billing'
+        : currentPath.includes('/documents')
+          ? 'documents'
+          : currentPath.includes('/team')
+            ? 'team'
+            : currentPath.includes('/roles')
+              ? 'roles'
+              : currentPath.includes('/audit')
+                ? 'audit'
+                : currentPath.includes('/subscription')
+                  ? 'subscription'
+                  : currentPath.includes('/settings')
+                    ? 'settings'
+                    : 'overview';
 
   const [searchQuery, setSearchQuery] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteJob, setInviteJob] = useState('');
-  const [inviteRole, setInviteRole] = useState<RoleCode>('technical_manager');
+  const [inviteRoleSelection, setInviteRoleSelection] =
+    useState<string>('technical_manager');
+  const [inviteClientId, setInviteClientId] = useState<string>(
+    clients[0]?.id ?? '',
+  );
+  const [planRequestNotice, setPlanRequestNotice] = useState<string | null>(
+    null,
+  );
 
   const totalYtdRevenue = clients.reduce(
     (acc, c) => acc + c.totalRevenueYtdXof,
@@ -191,13 +282,24 @@ export function CompanyAdminWorkspace({
     0,
   );
 
+  const customCompanyRoles = roles.filter((r) => !r.isSystem);
+  const selectedCustomInviteRole = customCompanyRoles.find(
+    (r) => r.id === inviteRoleSelection,
+  );
+  const resolvedInviteRoleCode: RoleCode = selectedCustomInviteRole
+    ? 'technical_manager'
+    : (inviteRoleSelection as RoleCode);
+
   const handleInviteSubmit = () => {
     if (!inviteName.trim() || !inviteEmail.includes('@')) return;
     onInviteMember(
       inviteName.trim(),
       inviteEmail.trim().toLowerCase(),
-      inviteJob.trim() || t(`role.${inviteRole}`),
-      inviteRole,
+      inviteJob.trim() ||
+        (selectedCustomInviteRole?.name ?? t(`role.${resolvedInviteRoleCode}`)),
+      resolvedInviteRoleCode,
+      selectedCustomInviteRole?.id,
+      resolvedInviteRoleCode === 'client' ? inviteClientId || null : null,
     );
     setInviteName('');
     setInviteEmail('');
@@ -301,13 +403,19 @@ export function CompanyAdminWorkspace({
 
           <RevenueChartPanel
             period="quarter"
+            invoices={invoices}
+            contracts={contracts}
+            interventions={interventions}
             onOpenFullRevenue={() => onNavigate(`${base}/billing`)}
           />
 
           <ContractsPanel
             contracts={contracts}
+            clients={clients}
             searchQuery={searchQuery}
             onRenewContract={onRenewContract}
+            onCreateContract={onCreateContract}
+            onDeleteContract={onDeleteContract}
             onOpenAllContracts={() => onNavigate(`${base}/billing`)}
           />
         </div>
@@ -327,6 +435,20 @@ export function CompanyAdminWorkspace({
           onAddEquipment={onAddEquipment}
           onRenewContract={onRenewContract}
           onMarkInvoicePaid={onMarkInvoicePaid}
+          onDeleteClient={onDeleteClient}
+        />
+      )}
+
+      {activeNavId === 'inventory' && (
+        <InventoryManagementPanel
+          company={company}
+          inventory={inventory}
+          equipments={equipments}
+          canWrite={Boolean(onCreateInventoryItem && onUpdateInventoryItem)}
+          canDelete={Boolean(onDeleteInventoryItem)}
+          onCreateItem={(item) => onCreateInventoryItem?.(item)}
+          onUpdateItem={(id, updates) => onUpdateInventoryItem?.(id, updates)}
+          onDeleteItem={(id) => onDeleteInventoryItem?.(id)}
         />
       )}
 
@@ -344,8 +466,11 @@ export function CompanyAdminWorkspace({
 
           <ContractsPanel
             contracts={contracts}
+            clients={clients}
             searchQuery={searchQuery}
             onRenewContract={onRenewContract}
+            onCreateContract={onCreateContract}
+            onDeleteContract={onDeleteContract}
           />
 
           <section className="rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] overflow-hidden">
@@ -354,6 +479,12 @@ export function CompanyAdminWorkspace({
                 {t('admin.invoicesRegistry')} ({invoices.length})
               </h2>
             </div>
+            {invoices.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#64748B]">
+                Aucune facture émise pour le moment. Clôturez une intervention
+                ou créez un devis pour démarrer la facturation.
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-start text-xs">
                 <thead className="border-b border-[#DDE3EA] bg-[#F8FAFC] text-[#475569]">
@@ -421,13 +552,25 @@ export function CompanyAdminWorkspace({
                           <span>PDF</span>
                         </button>
                         {inv.status !== 'Payée' ? (
-                          <button
-                            type="button"
-                            onClick={() => onMarkInvoicePaid(inv.id)}
-                            className="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:border-[#0F766E] hover:text-[#0F766E]"
-                          >
-                            {t('common.markPaid')}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onMarkInvoicePaid(inv.id)}
+                              className="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] hover:border-[#0F766E] hover:text-[#0F766E]"
+                            >
+                              {t('common.markPaid')}
+                            </button>
+                            {onDeleteInvoice && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteInvoice(inv.id)}
+                                title={t('common.delete')}
+                                className="inline-flex items-center rounded border border-[#CBD5E1] bg-white p-1 text-[#DC2626] hover:border-[#DC2626]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            )}
+                          </>
                         ) : (
                           <span className="text-[#94A3B8]">
                             {t('common.settled')}
@@ -439,6 +582,7 @@ export function CompanyAdminWorkspace({
                 </tbody>
               </table>
             </div>
+            )}
           </section>
         </div>
       )}
@@ -489,8 +633,8 @@ export function CompanyAdminWorkspace({
                 className="rounded-md border border-[#CBD5E1] px-3 py-2 text-xs focus:border-[#FF6B00] focus:outline-none"
               />
               <select
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as RoleCode)}
+                value={inviteRoleSelection}
+                onChange={(e) => setInviteRoleSelection(e.target.value)}
                 className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs focus:border-[#FF6B00] focus:outline-none"
               >
                 <option value="company_admin">{t('role.company_admin')}</option>
@@ -499,6 +643,11 @@ export function CompanyAdminWorkspace({
                 </option>
                 <option value="technician">{t('role.technician')}</option>
                 <option value="client">{t('role.client')}</option>
+                {customCompanyRoles.map((cr) => (
+                  <option key={cr.id} value={cr.id}>
+                    {cr.name} (Personnalisé)
+                  </option>
+                ))}
               </select>
               <button
                 type="button"
@@ -511,6 +660,29 @@ export function CompanyAdminWorkspace({
                 {t('admin.addToTenant')}
               </button>
             </div>
+            {inviteRoleSelection === 'client' && clients.length > 0 && (
+              <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
+                <label className="font-medium text-[#334155]">
+                  Client rattaché au portail :
+                </label>
+                <select
+                  value={inviteClientId || clients[0]?.id || ''}
+                  onChange={(e) => setInviteClientId(e.target.value)}
+                  className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
+                >
+                  {clients.map((cli) => (
+                    <option key={cli.id} value={cli.id}>
+                      {cli.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <p className="text-[11px] text-[#64748B]">
+              L’utilisateur invité sera automatiquement rattaché à votre
+              entreprise dès qu’il créera son compte Supabase avec cette adresse
+              e-mail.
+            </p>
           </section>
 
           <section className="rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] overflow-hidden">
@@ -541,76 +713,98 @@ export function CompanyAdminWorkspace({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E2E8F0]">
-                  {companyAccounts.map((acc) => (
-                    <tr key={acc.id} className="hover:bg-[#F8FAFC]">
-                      <td className="px-4 py-3">
-                        <div className="font-medium text-[#0F172A]">
-                          {acc.fullName}
-                        </div>
-                        <div className="font-mono text-[11px] text-[#64748B]">
-                          {acc.email}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-[#475569]">
-                        {acc.jobTitle}
-                      </td>
-                      <td className="px-4 py-3">
-                        <select
-                          aria-label={`${t('admin.colRole')} ${acc.fullName}`}
-                          value={acc.roleCode}
-                          disabled={acc.id === user.id}
-                          onChange={(e) =>
-                            onUpdateMemberRole(
-                              acc.id,
-                              e.target.value as RoleCode,
-                            )
-                          }
-                          className="rounded border border-[#CBD5E1] bg-white px-2 py-1 text-xs font-medium text-[#0F172A] disabled:opacity-60"
-                        >
-                          <option value="company_admin">
-                            {t('role.company_admin')}
-                          </option>
-                          <option value="technical_manager">
-                            {t('role.technical_manager')}
-                          </option>
-                          <option value="technician">
-                            {t('role.technician')}
-                          </option>
-                          <option value="client">{t('role.client')}</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={
-                            acc.isActive
-                              ? 'font-medium text-[#0F766E]'
-                              : 'font-medium text-[#B91C1C]'
-                          }
-                        >
-                          {acc.isActive
-                            ? t('common.active')
-                            : t('common.suspended')}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-end">
-                        {acc.id !== user.id ? (
-                          <button
-                            type="button"
-                            onClick={() => onToggleMemberActive(acc.id)}
-                            className="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                  {companyAccounts.map((acc) => {
+                    const isSelf = acc.userId === user.id || acc.id === user.id;
+                    return (
+                      <tr key={acc.id} className="hover:bg-[#F8FAFC]">
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-[#0F172A]">
+                            {acc.fullName}
+                          </div>
+                          <div className="font-mono text-[11px] text-[#64748B]">
+                            {acc.email}
+                            {!acc.userId && ' · En attente d’inscription'}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 text-[#475569]">
+                          {acc.jobTitle}
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            aria-label={`${t('admin.colRole')} ${acc.fullName}`}
+                            value={
+                              customCompanyRoles.some((r) => r.id === acc.roleId)
+                                ? acc.roleId
+                                : acc.roleCode
+                            }
+                            disabled={isSelf}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              const customMatch = customCompanyRoles.find(
+                                (r) => r.id === val,
+                              );
+                              if (customMatch) {
+                                onUpdateMemberRole(
+                                  acc.id,
+                                  'technical_manager',
+                                  customMatch.id,
+                                );
+                              } else {
+                                onUpdateMemberRole(acc.id, val as RoleCode);
+                              }
+                            }}
+                            className="rounded border border-[#CBD5E1] bg-white px-2 py-1 text-xs font-medium text-[#0F172A] disabled:opacity-60"
+                          >
+                            <option value="company_admin">
+                              {t('role.company_admin')}
+                            </option>
+                            <option value="technical_manager">
+                              {t('role.technical_manager')}
+                            </option>
+                            <option value="technician">
+                              {t('role.technician')}
+                            </option>
+                            <option value="client">{t('role.client')}</option>
+                            {customCompanyRoles.map((cr) => (
+                              <option key={cr.id} value={cr.id}>
+                                {cr.name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={
+                              acc.isActive
+                                ? 'font-medium text-[#0F766E]'
+                                : 'font-medium text-[#B91C1C]'
+                            }
                           >
                             {acc.isActive
-                              ? t('super.suspend')
-                              : t('super.reactivate')}
-                          </button>
-                        ) : (
-                          <span className="text-[#94A3B8]">
-                            {t('common.active')}
+                              ? t('common.active')
+                              : t('common.suspended')}
                           </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                        <td className="px-4 py-3 text-end">
+                          {!isSelf ? (
+                            <button
+                              type="button"
+                              onClick={() => onToggleMemberActive(acc.id)}
+                              className="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
+                            >
+                              {acc.isActive
+                                ? t('super.suspend')
+                                : t('super.reactivate')}
+                            </button>
+                          ) : (
+                            <span className="text-[#94A3B8]">
+                              {t('common.active')}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -618,8 +812,29 @@ export function CompanyAdminWorkspace({
         </div>
       )}
 
+      {activeNavId === 'roles' && (
+        <RolesManagementPanel
+          roles={roles}
+          onCreateRole={(roleName, desc, perms) =>
+            onCreateCustomRole?.(roleName, desc, perms)
+          }
+          onUpdateRolePermissions={(roleId, perms) =>
+            onUpdateCustomRolePermissions?.(roleId, perms)
+          }
+          onDeleteRole={(roleId) => onDeleteCustomRole?.(roleId)}
+        />
+      )}
+
+      {activeNavId === 'audit' && <AuditLogsPanel auditLogs={auditLogs} />}
+
       {activeNavId === 'subscription' && (
         <div className="space-y-6">
+          {planRequestNotice && (
+            <div className="rounded-md border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 text-xs text-[#166534]">
+              {planRequestNotice}
+            </div>
+          )}
+
           <section className="rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
@@ -641,14 +856,16 @@ export function CompanyAdminWorkspace({
               {company.subscription.status === 'trialing' && (
                 <button
                   type="button"
-                  onClick={() =>
-                    onUpdateCompanySubscription(
+                  onClick={() => {
+                    onRequestPlanChange?.(
                       company.id,
                       company.subscription.planCode,
                       company.subscription.billingInterval,
-                      true,
-                    )
-                  }
+                    );
+                    setPlanRequestNotice(
+                      'Demande d’activation transmise à NovaSuite Africa. Votre abonnement passera actif dès validation du paiement Mobile Money / virement.',
+                    );
+                  }}
                   className="rounded-md bg-[#0B1F3A] px-4 py-2 text-xs font-medium text-white hover:bg-[#16345E]"
                 >
                   {t('admin.convertTrial')}
@@ -727,14 +944,16 @@ export function CompanyAdminWorkspace({
                   <button
                     type="button"
                     disabled={isCurrent}
-                    onClick={() =>
-                      onUpdateCompanySubscription(
+                    onClick={() => {
+                      onRequestPlanChange?.(
                         company.id,
                         plan.code,
                         company.subscription.billingInterval,
-                        company.subscription.status === 'active',
-                      )
-                    }
+                      );
+                      setPlanRequestNotice(
+                        `Demande de passage au plan ${plan.name} enregistrée pour validation de paiement.`,
+                      );
+                    }}
                     className={`rounded-md px-3 py-2 text-xs font-medium ${
                       isCurrent
                         ? 'bg-[#F1F5F9] text-[#64748B] cursor-default'

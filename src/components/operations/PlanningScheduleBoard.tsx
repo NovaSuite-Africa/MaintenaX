@@ -38,11 +38,32 @@ interface PlanningScheduleBoardProps {
   onOpenWorkflow: (interventionId: string) => void;
 }
 
-const SCHEDULE_DAYS = [
-  { id: '2026-12-16', shortLabel: 'Mer 16 déc.', fullLabel: 'Aujourd’hui · 16 déc. 2026' },
-  { id: '2026-12-17', shortLabel: 'Jeu 17 déc.', fullLabel: 'Demain · 17 déc. 2026' },
-  { id: '2026-12-18', shortLabel: 'Ven 18 déc.', fullLabel: 'Vendredi · 18 déc. 2026' },
-] as const;
+function buildDynamicScheduleDays() {
+  const now = new Date();
+  return [0, 1, 2].map((offset) => {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    const id = d.toISOString().slice(0, 10);
+    const shortLabel = d.toLocaleDateString('fr-FR', {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+    });
+    const fullDate = d.toLocaleDateString('fr-FR', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const prefix =
+      offset === 0 ? 'Aujourd’hui' : offset === 1 ? 'Demain' : d.toLocaleDateString('fr-FR', { weekday: 'long' });
+    return {
+      id,
+      shortLabel,
+      fullLabel: `${prefix} · ${fullDate}`,
+    };
+  });
+}
+
+const SCHEDULE_DAYS = buildDynamicScheduleDays();
 
 const TIME_SLOTS = [8, 10, 12, 14, 16] as const;
 
@@ -57,7 +78,7 @@ export function PlanningScheduleBoard({
   const { t, translateValue } = useI18n();
 
   const [subView, setSubView] = useState<BoardSubView>('day_grid');
-  const [selectedDay, setSelectedDay] = useState<string>('2026-12-16');
+  const [selectedDay, setSelectedDay] = useState<string>(SCHEDULE_DAYS[0].id);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
   const [conflictNotice, setConflictNotice] = useState<string | null>(null);

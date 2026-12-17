@@ -35,11 +35,11 @@ interface ClientWorkspaceProps {
   onNavigate: (path: string) => void;
   onSignOut: () => void;
   onRequestIntervention: (
-    equipment: ScopedEquipment,
+    equipment: ScopedEquipment | null,
     title: string,
     priority: 'Normale' | 'Haute' | 'Urgente',
   ) => void;
-  onPayInvoice: (invoiceId: string) => void;
+  onDeclarePayment: (invoice: ScopedInvoice) => void;
 }
 
 export function ClientWorkspace({
@@ -54,7 +54,7 @@ export function ClientWorkspace({
   onNavigate,
   onSignOut,
   onRequestIntervention,
-  onPayInvoice,
+  onDeclarePayment,
 }: ClientWorkspaceProps) {
   const { t, lang, translateValue } = useI18n();
   const { formatMoney } = useCurrency();
@@ -109,12 +109,16 @@ export function ClientWorkspace({
   const [requestPriority, setRequestPriority] = useState<
     'Normale' | 'Haute' | 'Urgente'
   >('Haute');
+  const [declaredPaymentInvoice, setDeclaredPaymentInvoice] =
+    useState<ScopedInvoice | null>(null);
 
   const handleSubmitRequest = (e: FormEvent) => {
     e.preventDefault();
     const eq =
-      myEquipments.find((item) => item.id === selectedEqId) ?? myEquipments[0];
-    if (!eq || !requestTitle.trim()) return;
+      myEquipments.find((item) => item.id === selectedEqId) ??
+      myEquipments[0] ??
+      null;
+    if (!requestTitle.trim()) return;
     onRequestIntervention(eq, requestTitle.trim(), requestPriority);
     setRequestTitle('');
     setRequestOpen(false);
@@ -219,11 +223,15 @@ export function ClientWorkspace({
               onChange={(e) => setSelectedEqId(e.target.value)}
               className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs"
             >
-              {myEquipments.map((eq) => (
-                <option key={eq.id} value={eq.id}>
-                  {eq.assetTag} — {eq.name}
-                </option>
-              ))}
+              {myEquipments.length === 0 ? (
+                <option value="">Demande générale (sans actif dédié)</option>
+              ) : (
+                myEquipments.map((eq) => (
+                  <option key={eq.id} value={eq.id}>
+                    {eq.assetTag} — {eq.name}
+                  </option>
+                ))
+              )}
             </select>
             <input
               type="text"
@@ -405,6 +413,52 @@ export function ClientWorkspace({
             </div>
           </section>
 
+          {declaredPaymentInvoice && (
+            <section className="rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] p-4 text-xs text-[#166534] space-y-2">
+              <div className="font-semibold">
+                Instructions de règlement pour la facture{' '}
+                {declaredPaymentInvoice.invoiceNumber} (
+                {formatMoney(declaredPaymentInvoice.totalXof, company.currency)})
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                {company.mobileMoney.orangeMoneyNumber && (
+                  <div>
+                    Orange Money :{' '}
+                    <span className="font-mono font-semibold">
+                      {company.mobileMoney.orangeMoneyNumber}
+                    </span>
+                  </div>
+                )}
+                {company.mobileMoney.mtnMoMoNumber && (
+                  <div>
+                    MTN MoMo :{' '}
+                    <span className="font-mono font-semibold">
+                      {company.mobileMoney.mtnMoMoNumber}
+                    </span>
+                  </div>
+                )}
+                {company.mobileMoney.waveMerchantId && (
+                  <div>
+                    Wave :{' '}
+                    <span className="font-mono font-semibold">
+                      {company.mobileMoney.waveMerchantId}
+                    </span>
+                  </div>
+                )}
+                {company.mobileMoney.bankTransferDetails && (
+                  <div className="sm:col-span-2">
+                    Virement bancaire : {company.mobileMoney.bankTransferDetails}
+                  </div>
+                )}
+              </div>
+              <p className="text-[11px]">
+                Votre avis de règlement a été transmis à {company.name}. La
+                facture passera au statut Payée après rapprochement bancaire ou
+                confirmation de paiement.
+              </p>
+            </section>
+          )}
+
           <section className="rounded-lg border border-[#DDE3EA] bg-[#FFFFFF] overflow-hidden">
             <div className="border-b border-[#DDE3EA] px-5 py-4">
               <h2 className="font-display text-base font-semibold text-[#0F172A]">
@@ -466,7 +520,10 @@ export function ClientWorkspace({
                           {inv.status !== 'Payée' ? (
                             <button
                               type="button"
-                              onClick={() => onPayInvoice(inv.id)}
+                              onClick={() => {
+                                setDeclaredPaymentInvoice(inv);
+                                onDeclarePayment(inv);
+                              }}
                               className="rounded border border-[#FF6B00] px-2.5 py-1 text-xs font-medium text-[#D95200] hover:bg-[#FFF7ED]"
                             >
                               {t('client.payNow')}
