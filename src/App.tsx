@@ -80,7 +80,11 @@ import {
 import { AuthProvider } from './modules/auth/AuthGuard';
 import { ROLE_DEFINITIONS } from './modules/auth/permissions';
 import { evaluateRouteAccess } from './modules/auth/route-guard';
-import { isSupabaseConfigured } from './modules/auth/supabase-client';
+import {
+  bootstrapSupabaseConfig,
+  getSupabaseConfigIssue,
+  isSupabaseConfigured,
+} from './modules/auth/supabase-client';
 import type {
   AuthContextUser,
   Permission,
@@ -242,7 +246,10 @@ function isPublicRoute(path: string): boolean {
 
 function AppContent() {
   const { lang, t } = useI18n();
-  const supabaseReady = isSupabaseConfigured();
+  const [supabaseReady, setSupabaseReady] = useState<boolean>(() =>
+    isSupabaseConfigured(),
+  );
+  const [retryingConfig, setRetryingConfig] = useState(false);
 
   const [fullUrl, setFullUrl] = useState<string>(() =>
     typeof window !== 'undefined'
@@ -2299,27 +2306,87 @@ function AppContent() {
 
   const renderCurrentView = () => {
     if (!supabaseReady) {
+      const configIssue = getSupabaseConfigIssue();
+      const handleRetryConfig = async () => {
+        setRetryingConfig(true);
+        try {
+          const ok = await bootstrapSupabaseConfig();
+          setSupabaseReady(ok);
+          if (ok) {
+            setAuthBooting(true);
+          }
+        } finally {
+          setRetryingConfig(false);
+        }
+      };
+
       return (
         <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center p-6">
           <div className="w-full max-w-lg rounded-lg border border-[#FECACA] bg-white p-6 shadow-sm space-y-4">
             <div className="flex items-center gap-3 text-[#B91C1C]">
               <ShieldAlert className="h-6 w-6 shrink-0" />
               <h1 className="font-display text-lg font-bold">
-                Configuration Supabase manquante
+                {configIssue === 'service_role_rejected'
+                  ? 'Clé Supabase privilégiée refusée'
+                  : configIssue === 'invalid_url'
+                    ? 'URL Supabase invalide'
+                    : 'Configuration Supabase manquante'}
               </h1>
             </div>
             <p className="text-sm text-[#475569] leading-relaxed">
-              MaintenaX fonctionne exclusivement avec une base de données et une
-              authentification Supabase réelles. Les variables{' '}
-              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
-                VITE_SUPABASE_URL
-              </code>{' '}
-              et{' '}
-              <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
-                VITE_SUPABASE_ANON_KEY
-              </code>{' '}
-              doivent être configurées dans votre environnement.
+              {configIssue === 'service_role_rejected' ? (
+                <>
+                  Pour la sécurité de MaintenaX, une clé privée (
+                  <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
+                    service_role
+                  </code>{' '}
+                  ou{' '}
+                  <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
+                    sb_secret_...
+                  </code>
+                  ) ne doit jamais être utilisée dans le navigateur. Remplacez{' '}
+                  <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
+                    VITE_SUPABASE_ANON_KEY
+                  </code>{' '}
+                  par votre clé publique (anon ou publishable).
+                </>
+              ) : configIssue === 'invalid_url' ? (
+                <>
+                  La variable{' '}
+                  <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
+                    VITE_SUPABASE_URL
+                  </code>{' '}
+                  n’est pas une URL HTTP(S) valide.
+                </>
+              ) : (
+                <>
+                  MaintenaX fonctionne exclusivement avec une base de données et
+                  une authentification Supabase réelles. Les variables publiques{' '}
+                  <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
+                    VITE_SUPABASE_URL
+                  </code>{' '}
+                  et{' '}
+                  <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
+                    VITE_SUPABASE_ANON_KEY
+                  </code>{' '}
+                  doivent être définies dans votre environnement (aucune clé{' '}
+                  <code className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-xs">
+                    service_role
+                  </code>{' '}
+                  n’est requise pour l’inscription ou la connexion).
+                </>
+              )}
             </p>
+            <div className="flex items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={handleRetryConfig}
+                disabled={retryingConfig}
+                className="inline-flex items-center rounded-md bg-[#0B1F3A] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#132E52] disabled:opacity-60"
+              >
+                {retryingConfig ? 'Vérification…' : 'Vérifier à nouveau'}
+              </button>
+            </div>
           </div>
         </div>
       );

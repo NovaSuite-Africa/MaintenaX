@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { bootstrapSupabaseConfig } from './modules/auth/supabase-client';
 
 // Google Maps Platform client-side quota / auth listener
 if (typeof window !== 'undefined') {
@@ -25,4 +26,9 @@ if (typeof window !== 'undefined') {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+async function mountApp() {
+  await bootstrapSupabaseConfig();
+  createRoot(document.getElementById('root')!).render(<App />);
+}
+
+void mountApp();

@@ -9,12 +9,90 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
+function isLikelyServiceRoleKey(rawKey: string): boolean {
+  const key = rawKey.trim();
+  if (!key) return false;
+  if (key.startsWith('sb_secret_')) return true;
+
+  const parts = key.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    const padded = parts[1]
+      .replace(/-/g, '+')
+      .replace(/_/g, '/')
+      .padEnd(Math.ceil(parts[1].length / 4) * 4, '=');
+    const payload = JSON.parse(
+      Buffer.from(padded, 'base64').toString('utf8'),
+    ) as { role?: unknown };
+    return payload?.role === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
+function resolvePublicSupabaseConfig(): {
+  configured: boolean;
+  reason?: 'missing' | 'invalid_url' | 'service_role_rejected';
+  missingUrl?: boolean;
+  missingAnonKey?: boolean;
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+} {
+  const url = (
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ''
+  ).trim();
+  const anonKey = (
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    ''
+  ).trim();
+
+  if (!url || !anonKey) {
+    return {
+      configured: false,
+      reason: 'missing',
+      missingUrl: !url,
+      missingAnonKey: !anonKey,
+    };
+  }
+
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return { configured: false, reason: 'invalid_url' };
+    }
+  } catch {
+    return { configured: false, reason: 'invalid_url' };
+  }
+
+  if (isLikelyServiceRoleKey(anonKey)) {
+    return { configured: false, reason: 'service_role_rejected' };
+  }
+
+  return {
+    configured: true,
+    supabaseUrl: url,
+    supabaseAnonKey: anonKey,
+  };
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ ok: true, service: 'maintenax-api' });
+  });
+
+  app.get('/api/public-config', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const cfg = resolvePublicSupabaseConfig();
+    res.json({ ok: true, ...cfg });
   });
 
   app.get('/api/notifications/status', (_req, res) => {
