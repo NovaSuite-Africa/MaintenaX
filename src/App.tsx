@@ -9,14 +9,13 @@ import {
   Download,
   KeyRound,
   Loader2,
-  LogOut,
   Printer,
-  RefreshCw,
   ShieldAlert,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { NewInterventionModal } from './components/dashboard/NewInterventionModal';
+import { CompleteWorkspaceSetupView } from './components/public/CompleteWorkspaceSetupView';
 import { LandingPage } from './components/public/LandingPage';
 import { LoginPage } from './components/public/LoginPage';
 import { PresentationPage } from './components/public/PresentationPage';
@@ -74,7 +73,10 @@ import {
   stageToDashboardStatus,
   WorkflowIntervention,
 } from './data/interventions-workflow-data';
-import { maintenaxAuth } from './modules/auth/auth-service';
+import {
+  maintenaxAuth,
+  type PendingCompanyMetadata,
+} from './modules/auth/auth-service';
 import { AuthProvider } from './modules/auth/AuthGuard';
 import { ROLE_DEFINITIONS } from './modules/auth/permissions';
 import { evaluateRouteAccess } from './modules/auth/route-guard';
@@ -272,6 +274,11 @@ function AppContent() {
   const [authEmailUnlinked, setAuthEmailUnlinked] = useState<string | null>(
     null,
   );
+  const [provisioningError, setProvisioningError] = useState<string | null>(
+    null,
+  );
+  const [pendingCompanyDraft, setPendingCompanyDraft] =
+    useState<PendingCompanyMetadata | null>(null);
   const [recoveryMode, setRecoveryMode] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? normalizePath(window.location.pathname) === '/reset-password'
@@ -392,6 +399,31 @@ function AppContent() {
 
     let mounted = true;
 
+    const syncUnlinkedState = async (
+      email: string | undefined,
+      errMsg: string | null,
+      preserveExistingError = false,
+    ) => {
+      setAuthEmailUnlinked(email ?? 'Compte authentifié');
+      if (errMsg !== null) {
+        setProvisioningError(errMsg);
+      } else if (!preserveExistingError) {
+        setProvisioningError(null);
+      }
+      const draft = await maintenaxAuth.getPendingCompanyMetadata().catch(() => null);
+      if (mounted) {
+        setPendingCompanyDraft(draft);
+      }
+    };
+
+    const redirectFromAuthPageIfNeeded = (roleCode: AuthContextUser['roleCode'], slug: string) => {
+      if (typeof window === 'undefined') return;
+      const p = normalizePath(window.location.pathname);
+      if (p === '/login' || p === '/register' || p === '/reset-password') {
+        navigate(ROLE_DEFINITIONS[roleCode].defaultHomePath(slug));
+      }
+    };
+
     const bootstrap = async () => {
       try {
         const publicPlans = await fetchPublicSaasPlans();
@@ -405,21 +437,37 @@ function AppContent() {
         if (!session) {
           setHasSupabaseSession(false);
           setAuthEmailUnlinked(null);
+          setProvisioningError(null);
+          setPendingCompanyDraft(null);
           clearWorkspaceState();
           return;
         }
 
         setHasSupabaseSession(true);
-        const ctx = await maintenaxAuth.getCurrentAuthContext();
-        if (!mounted) return;
+        try {
+          const ctx = await maintenaxAuth.getCurrentAuthContext();
+          if (!mounted) return;
 
-        if (ctx) {
-          setAuthEmailUnlinked(null);
-          setAuthUser(ctx.user);
-          await loadWorkspaceForUser(ctx.user);
-        } else {
-          setAuthEmailUnlinked(session.user.email ?? 'Compte authentifié');
+          if (ctx) {
+            setAuthEmailUnlinked(null);
+            setProvisioningError(null);
+            setPendingCompanyDraft(null);
+            setAuthUser(ctx.user);
+            await loadWorkspaceForUser(ctx.user);
+            redirectFromAuthPageIfNeeded(ctx.user.roleCode, ctx.user.company.slug);
+          } else {
+            clearWorkspaceState();
+            await syncUnlinkedState(session.user.email, null);
+          }
+        } catch (ctxErr) {
+          if (!mounted) return;
+          const msg =
+            ctxErr instanceof Error
+              ? ctxErr.message
+              : 'Impossible de finaliser le provisionnement de votre entreprise.';
           clearWorkspaceState();
+          await syncUnlinkedState(session.user.email, msg);
+          showToast('error', msg);
         }
       } catch (err) {
         if (mounted) {
@@ -449,7 +497,16 @@ function AppContent() {
         if (event === 'SIGNED_OUT' || !session) {
           setHasSupabaseSession(false);
           setAuthEmailUnlinked(null);
+          setProvisioningError(null);
+          setPendingCompanyDraft(null);
           clearWorkspaceState();
+          return;
+        }
+
+        // Ignore SIGNED_IN fired synchronously during registerTenantWithAuth()
+        // so it never races with the primary provision_tenant_workspace RPC call.
+        if (maintenaxAuth.isRegistrationInProgress()) {
+          setHasSupabaseSession(true);
           return;
         }
 
@@ -460,19 +517,27 @@ function AppContent() {
             if (!mounted) return;
             if (ctx) {
               setAuthEmailUnlinked(null);
+              setProvisioningError(null);
+              setPendingCompanyDraft(null);
               setAuthUser(ctx.user);
               await loadWorkspaceForUser(ctx.user);
+              if (event === 'SIGNED_IN') {
+                redirectFromAuthPageIfNeeded(
+                  ctx.user.roleCode,
+                  ctx.user.company.slug,
+                );
+              }
             } else {
-              setAuthEmailUnlinked(session.user.email ?? 'Compte authentifié');
+              await syncUnlinkedState(session.user.email, null, true);
             }
           } catch (err) {
             if (mounted) {
-              showToast(
-                'error',
+              const msg =
                 err instanceof Error
                   ? err.message
-                  : 'Erreur de synchronisation de session.',
-              );
+                  : 'Erreur de synchronisation de session.';
+              await syncUnlinkedState(session.user.email, msg);
+              showToast('error', msg);
             }
           }
         }
@@ -656,12 +721,23 @@ function AppContent() {
     if (!res.user) {
       setHasSupabaseSession(Boolean(res.session));
       setAuthEmailUnlinked(email.trim().toLowerCase());
+      setProvisioningError(res.provisioningError);
+      const draft = await maintenaxAuth.getPendingCompanyMetadata().catch(() => null);
+      setPendingCompanyDraft(draft);
+      if (res.session) {
+        // Move authenticated unlinked account directly to workspace completion/recovery screen
+        navigate('/complete-setup');
+        return;
+      }
       throw new Error(
-        'Votre compte est authentifié mais n’est rattaché à aucune entreprise active dans MaintenaX.',
+        res.provisioningError ??
+          'Votre compte est authentifié mais n’est rattaché à aucune entreprise active dans MaintenaX.',
       );
     }
     setHasSupabaseSession(true);
     setAuthEmailUnlinked(null);
+    setProvisioningError(null);
+    setPendingCompanyDraft(null);
     setAuthUser(res.user);
     await loadWorkspaceForUser(res.user);
     const home = ROLE_DEFINITIONS[res.user.roleCode].defaultHomePath(
@@ -677,6 +753,8 @@ function AppContent() {
     if (!res.requiresEmailConfirmation && res.user) {
       setHasSupabaseSession(true);
       setAuthEmailUnlinked(null);
+      setProvisioningError(null);
+      setPendingCompanyDraft(null);
       setAuthUser(res.user);
       await loadWorkspaceForUser(res.user);
       navigate(`/app/${res.companySlug}/admin`);
@@ -686,6 +764,46 @@ function AppContent() {
       companySlug: res.companySlug,
       email: res.email,
     };
+  };
+
+  const handleCompleteWorkspaceSetup = async (draft: PendingCompanyMetadata) => {
+    const ctx = await maintenaxAuth.provisionWorkspaceForCurrentUser(draft);
+    setHasSupabaseSession(true);
+    setAuthEmailUnlinked(null);
+    setProvisioningError(null);
+    setPendingCompanyDraft(null);
+    setAuthUser(ctx.user);
+    await loadWorkspaceForUser(ctx.user);
+    const home = ROLE_DEFINITIONS[ctx.user.roleCode].defaultHomePath(
+      ctx.user.company.slug,
+    );
+    showToast(
+      'success',
+      `Espace entreprise ${ctx.user.company.name} créé avec succès.`,
+    );
+    navigate(home);
+  };
+
+  const handleRefreshUnlinkedSession = async () => {
+    const ctx = await maintenaxAuth.getCurrentAuthContext();
+    if (ctx) {
+      setAuthEmailUnlinked(null);
+      setProvisioningError(null);
+      setPendingCompanyDraft(null);
+      setAuthUser(ctx.user);
+      await loadWorkspaceForUser(ctx.user);
+      navigate(
+        ROLE_DEFINITIONS[ctx.user.roleCode].defaultHomePath(
+          ctx.user.company.slug,
+        ),
+      );
+      return;
+    }
+    const draft = await maintenaxAuth.getPendingCompanyMetadata().catch(() => null);
+    setPendingCompanyDraft(draft);
+    setProvisioningError(
+      'Aucun rattachement actif trouvé pour le moment. Vous pouvez créer votre entreprise ci-dessous.',
+    );
   };
 
   const handleSignOut = async () => {
@@ -699,6 +817,8 @@ function AppContent() {
     } finally {
       setHasSupabaseSession(false);
       setAuthEmailUnlinked(null);
+      setProvisioningError(null);
+      setPendingCompanyDraft(null);
       clearWorkspaceState();
       const publicPlans = await fetchPublicSaasPlans();
       if (publicPlans.length > 0) setPlans(publicPlans);
@@ -2239,6 +2359,19 @@ function AppContent() {
     }
 
     if (currentPath === '/register') {
+      if (hasSupabaseSession && !authUser && !authBooting) {
+        return (
+          <CompleteWorkspaceSetupView
+            email={authEmailUnlinked ?? ''}
+            plans={plans}
+            initialDraft={pendingCompanyDraft}
+            initialError={provisioningError}
+            onCompleteSetup={handleCompleteWorkspaceSetup}
+            onRefreshSession={handleRefreshUnlinkedSession}
+            onSignOut={handleSignOut}
+          />
+        );
+      }
       return (
         <RegisterPage
           plans={plans}
@@ -2254,6 +2387,25 @@ function AppContent() {
     }
 
     if (currentPath === '/login' || currentPath === '/reset-password') {
+      if (
+        hasSupabaseSession &&
+        !authUser &&
+        !authBooting &&
+        !recoveryMode &&
+        currentPath !== '/reset-password'
+      ) {
+        return (
+          <CompleteWorkspaceSetupView
+            email={authEmailUnlinked ?? ''}
+            plans={plans}
+            initialDraft={pendingCompanyDraft}
+            initialError={provisioningError}
+            onCompleteSetup={handleCompleteWorkspaceSetup}
+            onRefreshSession={handleRefreshUnlinkedSession}
+            onSignOut={handleSignOut}
+          />
+        );
+      }
       return (
         <LoginPage
           recoveryMode={recoveryMode || currentPath === '/reset-password'}
@@ -2286,43 +2438,15 @@ function AppContent() {
     // Authenticated in Supabase Auth, but no active company_users binding yet
     if (hasSupabaseSession && !authUser) {
       return (
-        <div className="min-h-screen bg-[#F4F6F9] flex items-center justify-center p-6">
-          <div className="w-full max-w-md rounded-lg border border-[#DDE3EA] bg-white p-6 shadow-sm space-y-4">
-            <div className="flex items-center gap-3 text-[#0B1F3A]">
-              <ShieldAlert className="h-6 w-6 text-[#FF6B00] shrink-0" />
-              <h1 className="font-display text-lg font-bold">
-                Compte en attente de rattachement
-              </h1>
-            </div>
-            <p className="text-sm text-[#475569] leading-relaxed">
-              Le compte{' '}
-              <span className="font-semibold text-[#0B1F3A]">
-                {authEmailUnlinked ?? ''}
-              </span>{' '}
-              est authentifié, mais aucun accès actif à une entreprise n’a encore
-              été trouvé. Si vous venez de confirmer votre inscription ou d’être
-              invité, réactualisez votre session.
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className="inline-flex items-center gap-1.5 rounded-md bg-[#FF6B00] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E05800]"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Actualiser</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleSignOut}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-medium text-[#334155] hover:bg-[#F8FAFC]"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>{t('common.signOut')}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+        <CompleteWorkspaceSetupView
+          email={authEmailUnlinked ?? ''}
+          plans={plans}
+          initialDraft={pendingCompanyDraft}
+          initialError={provisioningError}
+          onCompleteSetup={handleCompleteWorkspaceSetup}
+          onRefreshSession={handleRefreshUnlinkedSession}
+          onSignOut={handleSignOut}
+        />
       );
     }
 

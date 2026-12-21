@@ -22,6 +22,7 @@ import {
   type SaasPlanSpec,
   TIMEZONE_OPTIONS,
 } from '../../core/saas-store';
+import { normalizeTenantSlug } from '../../modules/auth/auth-service';
 import { MaintenaXLogo } from '../brand/MaintenaXLogo';
 import { PublicNavbar } from './PublicNavbar';
 
@@ -64,13 +65,7 @@ interface RegisterPageProps {
 }
 
 function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 42);
+  return normalizeTenantSlug(value).slice(0, 42);
 }
 
 export function RegisterPage({
@@ -124,6 +119,18 @@ export function RegisterPage({
   const handleLogoUpload = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const allowedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      setErrorMsg('Format de logo non supporté. Utilisez PNG, JPEG ou WebP.');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > 400 * 1024) {
+      setErrorMsg('Le logo ne doit pas dépasser 400 Ko.');
+      e.target.value = '';
+      return;
+    }
+    setErrorMsg(null);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -176,7 +183,7 @@ export function RegisterPage({
         companyName: companyName.trim(),
         slug: slugify(slug),
         logoUrl,
-        address: address.trim() || `${city.trim()}, ${country.trim()}`,
+        address: address.trim(),
         phone: phone.trim(),
         companyEmail:
           companyEmail.trim().toLowerCase() || adminEmail.trim().toLowerCase(),
@@ -376,7 +383,7 @@ export function RegisterPage({
                           </span>
                           <input
                             type="file"
-                            accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                            accept="image/png,image/jpeg,image/webp"
                             onChange={handleLogoUpload}
                             className="sr-only"
                           />

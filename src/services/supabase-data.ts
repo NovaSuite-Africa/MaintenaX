@@ -755,17 +755,17 @@ export async function fetchTenantWorkspaceData(
       status: authUser.company.status,
       createdAt: '—',
       subscription: {
-        id: 'sub-fallback',
+        id: 'pending-sync',
         companyId: authUser.company.id,
         planCode: 'growth',
-        status: 'active',
+        status: 'trialing',
         billingInterval: 'monthly',
         trialDaysRemaining: 0,
         trialEndsAt: '—',
         nextBillingDate: '—',
-        seatLimit: 40,
-        equipmentLimit: 1000,
-        monthlyPriceXof: 240000,
+        seatLimit: 0,
+        equipmentLimit: 0,
+        monthlyPriceXof: 0,
       },
     });
   }
